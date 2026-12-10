@@ -73,11 +73,6 @@ jobs:
   build-android:
     runs-on: ubuntu-24.04
 
-    env:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-
     steps:
       - uses: actions/checkout@v4
 
@@ -138,35 +133,43 @@ jobs:
 
           if [ "${#APK_FILES[@]}" -ne 1 ]; then
             echo "Error: se esperaba un APK universal."
-            printf '%s\n' "${APK_FILES[@]}"
+            printf '%s\\n' "${APK_FILES[@]}"
             exit 1
           fi
 
           RAW_APK="${APK_FILES[0]}"
           echo "APK generado: $RAW_APK"
+          cp "$RAW_APK" ../artifacts/smartfb2tv-unsigned.apk
 
+      - name: Firmar y verificar APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
           test -n "$ANDROID_KEYSTORE_BASE64"
           test -n "$ANDROID_KEYSTORE_PASSWORD"
           test -n "$ANDROID_KEY_PASSWORD"
 
-          echo "$ANDROID_KEYSTORE_BASE64" | \
-            base64 --decode > "$RUNNER_TEMP/smartfb2tv-release.jks"
+          KEYSTORE="$RUNNER_TEMP/smartfb2tv-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
 
           BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" \
             -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
 
           "$BUILD_TOOLS/apksigner" sign \
-            --ks "$RUNNER_TEMP/smartfb2tv-release.jks" \
+            --ks "$KEYSTORE" \
             --ks-key-alias smartfb2tv \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --key-pass env:ANDROID_KEY_PASSWORD \
-            --out ../artifacts/smartfb2tv-android.apk \
-            "$RAW_APK"
+            --out artifacts/smartfb2tv-android.apk \
+            artifacts/smartfb2tv-unsigned.apk
 
-          "$BUILD_TOOLS/apksigner" verify \
-            ../artifacts/smartfb2tv-android.apk
+          "$BUILD_TOOLS/apksigner" verify artifacts/smartfb2tv-android.apk
 
-          ls -lh ../artifacts/
+          rm -f "$KEYSTORE" artifacts/smartfb2tv-unsigned.apk
+          ls -lh artifacts/
 
       - uses: actions/upload-artifact@v4
         with:
