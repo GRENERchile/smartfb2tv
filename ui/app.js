@@ -12,7 +12,7 @@ let hideBarTimer = null;
 let prefetchedNext = false;
 let appSettings = {
   auto_subs: true, cache_dir: '', sub_lang: 'es', whisper_model: 'base',
-  download_dir: '', download_mode: 'mp4_vtt', sub_size: 'medium', saved_devices: [], protect_cast: false
+  download_dir: '', download_mode: 'mp4_vtt', sub_size: 'medium', saved_devices: []
 };
 
 function applySubSize() {
@@ -363,16 +363,15 @@ function openCastModal() {
   ).join('');
   showModal('Proyectar a otra pantalla en Wi-Fi', `
     ${devs ? `<div style="margin-bottom:12px;">${devs}</div>` : ''}
-    <input id="cast-ip" type="text" placeholder="O escribe una IP (ej: 192.168.1.45)" style="width:100%;margin-bottom:8px;" />
-    <input id="cast-pin" type="text" inputmode="numeric" maxlength="4" placeholder="PIN de destino (si está protegido)" style="width:100%;margin-bottom:10px;" />
+    <input id="cast-ip" type="text" placeholder="O escribe una IP (ej: 192.168.1.45)" style="width:100%;margin-bottom:10px;" />
     <div style="display:flex;gap:8px;justify-content:center;"><button id="btn-send-cast" class="primary" tabindex="0">📺 Enviar a SFb2TV</button><button id="btn-send-roku" style="background:#662d91;font-weight:700;" tabindex="0">🟣 Enviar a Roku</button></div>
     <p id="cast-msg"></p>
   `);
   document.getElementById('btn-send-cast').onclick = () => castDirectly(document.getElementById('cast-ip').value, 'sfb2tv');
   document.getElementById('btn-send-roku').onclick = () => castDirectly(document.getElementById('cast-ip').value, 'roku');
 }
-window.castSaved = (i) => { const d = appSettings.saved_devices[i]; if (d) castDirectly(d.ip, d.kind || 'sfb2tv', d.pin || ''); };
-window.castDirectly = async (ip, kind = 'sfb2tv', savedPin = '') => {
+window.castSaved = (i) => { const d = appSettings.saved_devices[i]; if (d) castDirectly(d.ip, d.kind || 'sfb2tv'); };
+window.castDirectly = async (ip, kind = 'sfb2tv') => {
   const pos = Math.floor(document.getElementById('video-el').currentTime || 0);
   try {
     if (kind === 'roku') {
@@ -380,8 +379,7 @@ window.castDirectly = async (ip, kind = 'sfb2tv', savedPin = '') => {
       document.getElementById('video-el').pause();
       document.getElementById('cast-msg').textContent = '🟣 ¡Enviado a Roku (' + ip + ')!';
     } else {
-      const targetPin = savedPin || document.getElementById('cast-pin')?.value.trim() || '';
-      await invoke('cast_to_ip', { targetIp: ip, fbUrl: currentVideo.fb_url, position: pos, targetPin: targetPin || null });
+      await invoke('cast_to_ip', { targetIp: ip, fbUrl: currentVideo.fb_url, position: pos });
       document.getElementById('video-el').pause();
       document.getElementById('cast-msg').textContent = '📺 ¡Enviado a ' + ip + '!';
     }
@@ -467,13 +465,12 @@ document.getElementById('sub-lang').onchange = async (e) => {
 };
 
 document.getElementById('btn-add-device').onclick = () => {
-  const n = document.getElementById('dev-name').value.trim(), ip = document.getElementById('dev-ip').value.trim(), pin = document.getElementById('dev-pin').value.trim();
+  const n = document.getElementById('dev-name').value.trim(), ip = document.getElementById('dev-ip').value.trim();
   if (n && ip) {
     appSettings.saved_devices = appSettings.saved_devices || [];
-    appSettings.saved_devices.push({ name: n, ip, kind: document.getElementById('dev-kind').value, pin });
+    appSettings.saved_devices.push({ name: n, ip, kind: document.getElementById('dev-kind').value });
     document.getElementById('dev-name').value = '';
     document.getElementById('dev-ip').value = '';
-    document.getElementById('dev-pin').value = '';
     renderSavedDevices();
   }
 };
@@ -486,8 +483,7 @@ document.getElementById('btn-save-settings').onclick = async () => {
     whisper_model: document.getElementById('set-whisper-model').value,
     sub_size: document.getElementById('set-sub-size').value,
     download_dir: document.getElementById('set-download-dir').value.trim(),
-    download_mode: document.getElementById('set-download-mode').value,
-    protect_cast: document.getElementById('set-protect-cast').checked
+    download_mode: document.getElementById('set-download-mode').value
   };
   applySubSize();
   await invoke('save_settings', { settings: appSettings });
@@ -570,7 +566,6 @@ document.addEventListener('keydown', (e) => {
   document.getElementById('set-sub-size').value = appSettings.sub_size || 'medium';
   document.getElementById('set-download-dir').value = appSettings.download_dir || '';
   document.getElementById('set-download-mode').value = appSettings.download_mode || 'mp4_vtt';
-  document.getElementById('set-protect-cast').checked = !!appSettings.protect_cast;
   applySubSize();
   renderSavedDevices();
   await refreshLists();

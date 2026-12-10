@@ -96,8 +96,6 @@ struct AppSettings {
     sub_size: String,
     #[serde(default)]
     saved_devices: Vec<SavedDevice>,
-    #[serde(default)]
-    protect_cast: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -142,8 +140,6 @@ struct OpenResult {
 struct CastPayload {
     fb_url: String,
     position: Option<u64>,
-    #[serde(default)]
-    pin: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -702,9 +698,9 @@ async fn cast_to_roku(
 }
 
 #[tauri::command]
-async fn cast_to_ip(target_ip: String, fb_url: String, position: u64, target_pin: Option<String>) -> Result<(), String> {
+async fn cast_to_ip(target_ip: String, fb_url: String, position: u64) -> Result<(), String> {
     let endpoint = format!("http://{}:9876/cast", target_ip.trim());
-    reqwest::Client::new().post(endpoint).json(&serde_json::json!({ "fb_url": fb_url, "position": position, "pin": target_pin }))
+    reqwest::Client::new().post(endpoint).json(&serde_json::json!({ "fb_url": fb_url, "position": position }))
         .send().await.map_err(|e| format!("No se pudo conectar con {target_ip}: {e}"))?;
     Ok(())
 }
@@ -766,10 +762,6 @@ async fn serve_vtt(Path(file): Path<String>, State(state): State<AppState>) -> i
 }
 
 async fn receive_cast(State(state): State<AppState>, Json(payload): Json<CastPayload>) -> impl IntoResponse {
-    let protect_cast = state.settings.lock().unwrap().protect_cast;
-    if protect_cast && payload.pin.as_deref() != Some(state.pin.as_str()) {
-        return (StatusCode::UNAUTHORIZED, "PIN de recepción incorrecto").into_response();
-    }
     let _ = state.app_handle.emit("remote-cmd", serde_json::json!({
         "action": "play_now", "fb_url": payload.fb_url, "position": payload.position.unwrap_or(0)
     }));
@@ -949,7 +941,7 @@ pub fn run() {
             let saved_settings: AppSettings = load_json(&data_dir.join("settings.json"), AppSettings {
                 auto_subs: true, cache_dir: String::new(), sub_lang: "es".to_string(),
                 whisper_model: "base".to_string(), download_dir: default_videos_dir.display().to_string(),
-                download_mode: "mp4_vtt".to_string(), sub_size: "medium".to_string(), saved_devices: vec![], protect_cast: false,
+                download_mode: "mp4_vtt".to_string(), sub_size: "medium".to_string(), saved_devices: vec![],
             });
             let now_nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
             let pin = format!("{:04}", (now_nanos % 9000) + 1000);

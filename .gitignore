@@ -1,0 +1,10 @@
+src-tauri/target/
+src-tauri/gen/
+dist/
+*.wav
+*.bin
+.DS_Store
+*.jks
+*.keystore
+*.p12
+*.pfx
