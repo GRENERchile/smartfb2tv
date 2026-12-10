@@ -145,10 +145,17 @@
             </div>
           </div>
 
-          <label class="toggle-row" style="margin-top:16px;">\n            <input id="set-protect-cast" type="checkbox" tabindex="0" />\n            <span>Exigir PIN al recibir envíos desde otra pantalla (endpoint /cast)</span>\n          </label>\n          <p class="muted">El PIN de destino es el que aparece en Control QR. Al guardar una pantalla, puedes registrar también su PIN para autorizar envíos desde este equipo.</p>\n\n          <h3 style="margin-top:20px;">Pantallas conocidas (para Proyectar en 1 clic)</h3>
+          <label class="toggle-row" style="margin-top:16px;">
+            <input id="set-protect-cast" type="checkbox" tabindex="0" />
+            <span>Exigir PIN al recibir envíos desde otra pantalla (endpoint /cast)</span>
+          </label>
+          <p class="muted">El PIN de destino es el que aparece en Control QR. Al guardar una pantalla, puedes registrar también su PIN para autorizar envíos desde este equipo.</p>
+
+          <h3 style="margin-top:20px;">Pantallas conocidas (para Proyectar en 1 clic)</h3>
           <div style="display:flex;gap:8px;margin-bottom:10px;">
             <input id="dev-name" type="text" placeholder="Nombre (ej: TV Sala)" style="flex:1"/>
-            <input id="dev-ip" type="text" placeholder="IP (ej: 192.168.1.45)" style="flex:1"/>\n            <input id="dev-pin" type="text" inputmode="numeric" maxlength="4" placeholder="PIN destino (opcional)" style="width:125px"/>
+            <input id="dev-ip" type="text" placeholder="IP (ej: 192.168.1.45)" style="flex:1"/>
+            <input id="dev-pin" type="text" inputmode="numeric" maxlength="4" placeholder="PIN destino (opcional)" style="width:125px"/>
             <select id="dev-kind"><option value="sfb2tv">SFb2TV (PC / Android TV)</option><option value="roku">Roku TV (ECP :8060)</option></select>
             <button id="btn-add-device" tabindex="0">➕ Agregar</button>
           </div>
