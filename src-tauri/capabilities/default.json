@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permisos SmartFB2TV",
+  "windows": ["main"],
+  "platforms": ["linux", "android"],
+  "permissions": ["core:default"]
+}

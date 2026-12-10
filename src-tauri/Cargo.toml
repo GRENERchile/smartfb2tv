@@ -1,0 +1,34 @@
+[package]
+name = "smartfb2tv"
+version = "1.2.0"
+edition = "2021"
+
+[lib]
+name = "smartfb2tv_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+local-whisper = ["dep:whisper-rs"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
+regex = "1"
+axum = { version = "0.7", features = ["ws"] }
+qrcode = "0.14"
+urlencoding = "2.1"
+whisper-rs = { version = "0.13", optional = true }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+debug = false

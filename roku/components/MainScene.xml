@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MainScene" extends="Scene">
+  <interface>
+    <field id="launchArgs" type="assocarray" onChange="onArgsReceived" />
+    <field id="inputArgs" type="assocarray" onChange="onArgsReceived" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0F0F12FF" />
+    <Label id="headerTitle" text="SFb2TV para Roku" translation="[100, 60]" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="statusLbl" text="Listo para recibir videos desde SFb2TV (PC o Celular). Selecciona un reciente abajo o proyecta uno nuevo." translation="[100, 140]" width="1720" wrap="true" font="font:SmallSystemFont" color="0xAAAAAAFF" />
+    <Label id="histHeader" text="Recientes reproducidos en este Roku:" translation="[100, 230]" font="font:MediumBoldSystemFont" color="0xE50914FF" />
+    <LabelList id="histList" translation="[100, 300]" itemSize="[1700, 72]" numRows="8" color="0xFFFFFFFF" focusedColor="0xFFFFFFFF" focusBitmapUri="" />
+    <Label id="grenerFooter" text="GRENER® Ingeniería y Agronomía | Gestión de Recursos Estratégicos para las Nuevas Economías Rurales | contacto@gmail.com" translation="[100, 990]" width="1720" font="font:SmallestSystemFont" color="0x888888FF" />
+    <Video id="videoPlayer" width="1920" height="1080" visible="false" />
+  </children>
+</component>
