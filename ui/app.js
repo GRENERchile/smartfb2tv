@@ -137,18 +137,13 @@ window.deleteCustomList = async (id) => { await invoke('delete_list', { listId: 
 window.toggleWatched = async (id, idx) => { await invoke('toggle_list_item_watched', { listId: id, index: idx }); refreshLists(); };
 window.removeFromCustomList = async (id, idx) => { await invoke('remove_from_list', { listId: id, index: idx }); refreshLists(); };
 window.exportListFile = async (id, ext) => {
-  try { alert('Lista exportada en:
-' + await invoke('export_list_file', { listId: id, ext })); }
+  try { alert('Lista exportada en:\n' + await invoke('export_list_file', { listId: id, ext })); }
   catch (e) { alert(e); }
 };
 window.copyListForChat = async (id) => {
   const l = cachedLists.find(x => x.id === id);
   if (!l) return;
-  const txt = `📺 *${l.name}*
-
-` + l.items.map((it, i) => `${i + 1}. ${it.watched ? '✅ ' : ''}${it.title}
-   ${it.fb_url}`).join('
-');
+  const txt = `📺 *${l.name}*\n\n` + l.items.map((it, i) => `${i + 1}. ${it.watched ? '✅ ' : ''}${it.title}\n   ${it.fb_url}`).join('\n');
   try { await navigator.clipboard.writeText(txt); alert('¡Lista copiada al portapapeles para pegar en WhatsApp o Telegram!'); }
   catch { showModal('Copia tu lista', `<textarea rows="8" style="width:100%;background:#111;color:#fff;padding:10px;">${escapeHtml(txt)}</textarea>`); }
 };
@@ -338,8 +333,7 @@ window.addPendingToList = async (idx) => {
 
 async function openShareModal(title, url) {
   const tg = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`;
-  const wa = `https://wa.me/?text=${encodeURIComponent(title + '
-' + url)}`;
+  const wa = `https://wa.me/?text=${encodeURIComponent(title + '\n' + url)}`;
   const em = `mailto:?subject=${encodeURIComponent('Video: ' + title)}&body=${encodeURIComponent(url)}`;
   showModal('Compartir enlace', `
     <p>${escapeHtml(title)}</p>
@@ -492,7 +486,8 @@ document.getElementById('btn-save-settings').onclick = async () => {
     whisper_model: document.getElementById('set-whisper-model').value,
     sub_size: document.getElementById('set-sub-size').value,
     download_dir: document.getElementById('set-download-dir').value.trim(),
-    download_mode: document.getElementById('set-download-mode').value
+    download_mode: document.getElementById('set-download-mode').value,
+    protect_cast: document.getElementById('set-protect-cast').checked
   };
   applySubSize();
   await invoke('save_settings', { settings: appSettings });
