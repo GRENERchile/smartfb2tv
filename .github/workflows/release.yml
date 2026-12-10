@@ -123,6 +123,7 @@ jobs:
           done
           mkdir -p release-assets
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/smartfb2tv-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/smartfb2tv-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS"
           APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | grep -v 'unaligned' | head -n 1)"
           test -n "$APK"
           BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
