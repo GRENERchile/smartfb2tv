@@ -601,7 +601,7 @@ document.getElementById('btn-about-toggle').onclick = () => {
   document.getElementById('about-drawer').classList.toggle('hidden');
 };
 document.getElementById('link-grener-mail').onclick = () => {
-  invoke('open_external_url', { url: 'mailto:contacto@gmail.com?subject=Contacto%20GRENER%20-%20SFb2TV' }).catch(() => {});
+  invoke('open_external_url', { url: 'mailto:contacto@grenerchile.com?subject=Contacto%20GRENER%20-%20SFb2TV' }).catch(() => {});
 };
 document.getElementById('link-grener-repo').onclick = () => {
   invoke('open_external_url', { url: 'https://github.com/GRENERchile/bimi' }).catch(() => {});
