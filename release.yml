@@ -1,0 +1,101 @@
+name: Compilar SFb2TV (Linux + Android TV + Roku)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+      WHISPER_DONT_GENERATE_BINDINGS: "1"
+      NO_STRIP: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Dependencias Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file cmake clang libclang-dev pkg-config \
+            libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad ffmpeg rpm patchelf
+          cargo install tauri-cli --version "^2.0" --locked
+      - name: Compilar DEB, RPM y AppImage
+        working-directory: src-tauri
+        run: |
+          cargo tauri build --bundles deb,rpm --features local-whisper
+          cargo tauri build --bundles appimage --features local-whisper || true
+          mkdir -p ../artifacts
+          cp target/release/bundle/deb/*.deb ../artifacts/smartfb2tv-linux-amd64.deb
+          cp target/release/bundle/rpm/*.rpm ../artifacts/smartfb2tv-linux-x86_64.rpm || true
+          cp target/release/bundle/appimage/*.AppImage ../artifacts/SmartFB2TV-x86_64.AppImage || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-bundles
+          path: artifacts/*
+
+  build-android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Instalar Tauri CLI y configurar Android NDK
+        run: |
+          cargo install tauri-cli --version "^2.0" --locked
+          NDK_DIR=$(ls -d "$ANDROID_HOME/ndk/"* | sort -V | tail -n 1)
+          echo "NDK_HOME=$NDK_DIR" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> $GITHUB_ENV
+      - name: Inicializar Android, parchear TV/Share y compilar APK
+        run: |
+          cd src-tauri
+          cargo tauri android init --ci
+          cd ..
+          python3 patch_android.py
+          cd src-tauri
+          cargo tauri android build --apk --ci
+          mkdir -p ../artifacts
+          RAW_APK=$(find gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
+          keytool -genkey -noprompt -v -keystore /tmp/sfb2tv.keystore -alias sfb2tv -keyalg RSA -keysize 2048 -validity 10000 -storepass sfb2tv -keypass sfb2tv -dname "CN=SFb2TV, O=GRENER, C=CL"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/apksigner" sign --ks /tmp/sfb2tv.keystore --ks-pass pass:sfb2tv --out ../artifacts/smartfb2tv-android.apk "$RAW_APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: artifacts/smartfb2tv-android.apk
+
+  publish-release:
+    needs: [build-linux, build-android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_files
+          merge-multiple: true
+      - name: Empaquetar Roku ZIP
+        run: |
+          python3 - << 'PYR'
+          import os, zipfile
+          with zipfile.ZipFile("release_files/smartfb2tv-roku.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+              for root, _, files in os.walk("roku"):
+                  for fn in files:
+                      full = os.path.join(root, fn)
+                      zf.write(full, os.path.relpath(full, "roku"))
+          PYR
+      - name: Publicar Release v1.2.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.2.0
+          name: SFb2TV v1.2.0 (GRENER)
+          files: release_files/*
