@@ -604,7 +604,7 @@ document.getElementById('link-grener-mail').onclick = () => {
   invoke('open_external_url', { url: 'mailto:contacto@grenerchile.com?subject=Contacto%20GRENER%20-%20SFb2TV' }).catch(() => {});
 };
 document.getElementById('link-grener-repo').onclick = () => {
-  invoke('open_external_url', { url: 'https://github.com/GRENERchile/bimi' }).catch(() => {});
+  invoke('open_external_url', { url: 'https://github.com/GRENERchile/smartfb2tv' }).catch(() => {});
 };
 
 // Soporte Android: botón Atrás del control remoto TV y recepción desde "Compartir -> SFb2TV"
