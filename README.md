@@ -2,7 +2,7 @@
 
 Reproductor y centro de proyección independiente para videos y Reels de Facebook en **Linux (Ubuntu/Debian/Fedora/Arch)**, **Android TV / Móvil** y **Roku TV**, escrito en **Rust (Tauri 2)** y **BrightScript**.
 
-Desarrollado por **GRENER® Ingeniería y Agronomía** — *Gestión de Recursos Estratégicos para las Nuevas Economías Rurales* (`contacto@gmail.com`).
+Diseñado y desarrollado por **Sebastian GRENER**, para **GRENER® Ingeniería y Agronomía** — *Gestión de Recursos Estratégicos para las Nuevas Economías Rurales* (`contacto@grenerchile.com`).
 
 ## Descargas (GitHub Releases)
 Ve a la pestaña **[Releases](../../releases)** para descargar directamente:
