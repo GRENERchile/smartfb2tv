@@ -228,7 +228,7 @@ async function fallbackToOfficialEmbed() {
     showEmbeddedPlayer(media);
     await invoke('save_history_item', { item: currentVideo });
     await invoke('report_player_state', {
-      now: { fb_url: currentVideo.fb_url, title: currentVideo.title, position: currentVideo.position || 0, duration: currentVideo.duration || 0, paused: false }
+      now: { fb_url: currentVideo.fb_url, title: currentVideo.title, position: currentVideo.position || 0, duration: currentVideo.duration || 0, paused: false, platform: currentVideo.platform, playback_mode: 'embedded' }
     });
     refreshLists();
     return true;
@@ -409,7 +409,7 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
       showEmbeddedPlayer(res);
       await invoke('save_history_item', { item: currentVideo });
       await invoke('report_player_state', {
-        now: { fb_url: currentVideo.fb_url, title: currentVideo.title, position: 0, duration: 0, paused: false }
+        now: { fb_url: currentVideo.fb_url, title: currentVideo.title, position: 0, duration: 0, paused: false, platform: currentVideo.platform, playback_mode: 'embedded' }
       });
       saveTimer = setInterval(async () => {
         if (!currentVideo || currentVideo.playback_mode !== 'embedded') return;
@@ -419,7 +419,9 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
             title: currentVideo.title,
             position: currentVideo.position || 0,
             duration: currentVideo.duration || 0,
-            paused: !embeddedPlaying
+            paused: !embeddedPlaying,
+            platform: currentVideo.platform,
+            playback_mode: 'embedded'
           }
         });
         await invoke('save_history_item', { item: currentVideo });
@@ -466,7 +468,7 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
       currentVideo.position = pos;
       currentVideo.duration = dur;
       await invoke('report_player_state', {
-        now: { fb_url: currentVideo.fb_url, title: currentVideo.title, position: pos, duration: dur, paused: videoEl.paused }
+        now: { fb_url: currentVideo.fb_url, title: currentVideo.title, position: pos, duration: dur, paused: videoEl.paused, platform: currentVideo.platform, playback_mode: 'direct' }
       });
       if (!videoEl.paused) {
         currentVideo.updated_at = Date.now();
