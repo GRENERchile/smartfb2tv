@@ -68,3 +68,40 @@ body.sub-large video::cue { font-size: 30px; }
 .about-links { display: flex; flex-direction: column; gap: 6px; }
 .about-links button { font-size: 11px; padding: 7px 8px; text-align: left; background: #222229; }
 .watermark { position: fixed; right: 16px; bottom: 16px; width: 48px; height: 48px; opacity: 0.16; pointer-events: none; z-index: 45; border-radius: 8px; }
+
+/* Android TV: targets amplios para navegación con mando. */
+@media (min-width: 900px) {
+  button, .nav-btn, .card { min-height: 42px; }
+  button:focus-visible, .nav-btn:focus-visible, .card:focus-visible,
+  input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 3px solid #ff454d;
+    outline-offset: 3px;
+  }
+}
+
+/* Android móvil y pantallas estrechas. */
+@media (max-width: 899px) {
+  #app { flex-direction: column; height: 100vh; height: 100dvh; }
+  #sidebar {
+    width: 100%;
+    min-height: 58px;
+    padding: 6px 8px;
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid #262626;
+  }
+  #sidebar .logo, #sidebar .brand-footer { display: none; }
+  .nav-btn { flex: 0 0 auto; white-space: nowrap; padding: 10px 12px; }
+  #content { min-width: 0; padding: 14px; overflow-y: auto; }
+  .search-bar { flex-wrap: wrap; }
+  .search-bar input { min-width: 0; width: 100%; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .remote-box, .settings-box { padding: 14px; }
+  .row-inputs > div { min-width: 100%; }
+  .player-bar { gap: 5px; padding: 8px; }
+  #player-title { min-width: 80px; }
+  .modal-card { padding: 16px; }
+}
