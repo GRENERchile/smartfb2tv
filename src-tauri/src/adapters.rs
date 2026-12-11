@@ -15,6 +15,7 @@ pub struct EmbeddedPlayback {
     pub title: String,
     pub embed_html: Option<String>,
     pub embed_url: Option<String>,
+    pub diagnostic: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -197,6 +198,7 @@ pub async fn resolve_embedded(
                 title: "Vídeo de Facebook".to_string(),
                 embed_html: Some(html),
                 embed_url: None,
+                diagnostic: None,
             })
         }
         MediaPlatform::Instagram => {
@@ -245,6 +247,7 @@ pub async fn resolve_embedded(
                 title: format!("Vídeo de TikTok · {id}"),
                 embed_html: None,
                 embed_url: Some(tiktok_player_url(&id)),
+                diagnostic: None,
             })
         }
     }
