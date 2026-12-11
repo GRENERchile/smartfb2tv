@@ -15,9 +15,18 @@
 | Emparejamiento QR / recepción | Confirmado por usuario | Confirmado por usuario | Flujo de proyección previamente probado |
 | Facebook URL → extracción directa | Confirmado por usuario en Linux (versión anterior) | Pendiente; se reportó HTTP 400 | Confirmado por usuario para su prueba previa |
 | Facebook URL → reproducción real | Confirmado por usuario en Linux | Fallo reportado; etapa exacta debe instrumentarse | Confirmado por usuario para MP4 |
-| Instagram embed oficial | Pendiente de implementar | Pendiente de implementar | No soportado por el player actual |
-| TikTok Embed Player | Pendiente de implementar | Pendiente de implementar | No soportado por el player actual |
-| Facebook embed como fallback | Pendiente de implementar | Pendiente de implementar | No soportado por el player actual |
+| Instagram embed oficial | Implementación de código; prueba real pendiente | Implementación de código; prueba real pendiente | No soportado por el player actual |
+| TikTok Embed Player | Implementación de código; prueba real pendiente | Implementación de código; prueba real pendiente | No soportado por el player actual |
+| Facebook embed como fallback | Implementación de código; prueba real pendiente | Implementación de código; prueba real pendiente | No soportado por el player actual |
+
+## Estado de implementación vs. validación
+
+- **Implementado en código:** comando unificado open_media; estrategia directa Facebook más fallback Meta oEmbed; Meta oEmbed para Instagram; TikTok Embed Player; iframe en UI; control básico TikTok mediante postMessage; protección explícita de cast Roku.
+- **Validado automáticamente en la iteración inicial:** pruebas de detector de plataforma y redacción de datos sensibles.
+- **Pendiente de nuevo CI:** compilar adaptadores y ejecutar pruebas después de conectar los embeds; verificar sintaxis JS con Node.
+- **Pendiente en dispositivos reales:** autoplay/controles y render de embeds en WebView Linux y Android 9 ARMv7; recepción, cierre/reapertura, D-pad y estabilidad de sesión; reproducción de URL real por plataforma.
+
+La presencia de código integrado no significa que Instagram o TikTok ya estén probados como funcionales.
 
 ## Pruebas automatizadas incorporadas en esta rama
 
@@ -27,6 +36,7 @@
 | Seguridad de hosts | Dominios parecidos no permitidos; esquema file:// rechazado |
 | Diagnóstico Facebook | Quitar query/fragment y credenciales de URL de los mensajes |
 | Diagnóstico de cuerpo | Redactar tokens y ocultar URLs externas antes de mostrar el fragmento |
+| Adaptadores | Canonicalización de Reels/posts públicos, rechazo de Stories, ID TikTok, URL del player y endpoint Meta |
 
 Las pruebas unitarias no hacen llamadas a Facebook, Instagram ni TikTok y no demuestran disponibilidad real de los proveedores.
 
@@ -64,7 +74,7 @@ Las pruebas unitarias no hacen llamadas a Facebook, Instagram ni TikTok y no dem
 2. Tests de URL/diagnóstico pasan y no filtran tokens, query ni URLs firmadas.
 3. El flujo QR y el esquema de mensajes v1.2.1 permanecen compatibles.
 4. Facebook tiene registro inequívoco de etapa y una matriz de resultados para URLs públicas.
-5. Instagram y TikTok sólo se declaran compatibles después de validar su reproductor oficial en Linux y Android TV.
+5. Instagram y TikTok sólo se declaran compatibles después de validar su reproductor oficial en Linux y Android TV; el CI de Rust no verifica render web ni disponibilidad del proveedor.
 6. APK universal está firmado y contiene ARMv7 y ARM64.
 7. Reproducción comprobada en Android 9/ARMv7 y regresión Linux/Roku documentadas.
 8. Ninguna Release existente se sustituye por un build candidato inestable.
