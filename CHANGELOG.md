@@ -1,3 +1,20 @@
+## Sin publicar — rama de diagnóstico multiplataforma
+
+### Añadido
+- Detector común de dominios Facebook, Instagram y TikTok, con pruebas para URLs canónicas y enlaces cortos.
+- Diagnóstico del GET inicial de Facebook con URL sin query/fragment, URL final, Content-Type, Location y vista previa saneada del cuerpo de error.
+- CI separado para ejecutar pruebas Rust en pull requests.
+- Documentación de arquitectura y matriz de validación.
+
+### Corregido
+- El mensaje de contacto del canal Roku utiliza contacto@grenerchile.com.
+
+### Alcance de esta iteración
+- No incorpora todavía reproducción Instagram/TikTok.
+- No cambia el flujo QR, PIN, WebSocket ni el reproductor MP4 de Roku.
+- No altera la versión publicada ni crea una Release.
+- El diagnóstico no incluye cookies, tokens ni parámetros de URLs firmadas.
+
 # Registro de cambios
 
 ## v1.2.1
