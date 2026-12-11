@@ -6,7 +6,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: smartfb2tv-release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
 
@@ -15,6 +19,7 @@ jobs:
   # ==========================================
   build-linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
 
     env:
       CMAKE_POLICY_VERSION_MINIMUM: "3.5"
@@ -37,7 +42,7 @@ jobs:
             gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
             ffmpeg rpm patchelf libfuse2t64
 
-          cargo install tauri-cli --version "^2.0" --locked
+          cargo install tauri-cli --version "2.13.0" --locked
 
       - name: Ejecutar pruebas unitarias
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
@@ -62,6 +67,9 @@ jobs:
             artifacts/SmartFB2TV-x86_64.AppImage
 
           chmod +x artifacts/*.AppImage
+          test -s artifacts/smartfb2tv-linux-amd64.deb
+          test -s artifacts/smartfb2tv-linux-x86_64.rpm
+          test -s artifacts/SmartFB2TV-x86_64.AppImage
           ls -lh artifacts/
 
       - uses: actions/upload-artifact@v4
@@ -71,10 +79,11 @@ jobs:
 
 
   # ==========================================
-  # ANDROID: APK UNIVERSAL FIRMADO
+  # ANDROID: APK UNIVERSAL (ARM64 + ARM32)
   # ==========================================
   build-android:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +96,7 @@ jobs:
       - name: Instalar Android SDK y NDK
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pil
+          sudo apt-get install -y python3-pil unzip
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
@@ -108,7 +117,7 @@ jobs:
             armv7-linux-androideabi
 
       - name: Instalar Tauri CLI
-        run: cargo install tauri-cli --version "^2.0" --locked
+        run: cargo install tauri-cli --version "2.13.0" --locked
 
       - name: Inicializar proyecto Android
         run: |
@@ -119,35 +128,76 @@ jobs:
         run: python3 -m py_compile patch_android.py
 
       - name: Aplicar compatibilidad Android TV y compartir
-        run: |
-          python3 patch_android.py
+        run: python3 patch_android.py
 
-      - name: Compilar APK universal
+      - name: Preparar caché Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Compilar APK universal (reintentos ante fallos de red)
+        shell: bash
         run: |
+          set -uo pipefail
           cd src-tauri
 
-          cargo tauri android build \
-            --apk \
-            --target aarch64 \
-            --target armv7
+          for attempt in 1 2 3; do
+            log_file="$(mktemp)"
+            echo "Compilación Android: intento ${attempt}/3"
 
-          mkdir -p ../artifacts
+            if cargo tauri android build \
+              --apk \
+              --target aarch64 \
+              --target armv7 2>&1 | tee "$log_file"; then
+              rm -f "$log_file"
+              break
+            else
+              status="${PIPESTATUS[0]}"
+            fi
+
+            if ! grep -Eiq \
+              '429|too many requests|502|503|504|timed out|timeout|connection reset|temporarily unavailable' \
+              "$log_file"; then
+              echo "::error::Fallo de compilación no identificado como transitorio. No se reintentará."
+              rm -f "$log_file"
+              exit "$status"
+            fi
+
+            rm -f "$log_file"
+
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Gradle agotó los 3 intentos por errores temporales de red."
+              exit "$status"
+            fi
+
+            delay=$((attempt * 30))
+            echo "::warning::Dependencias remotas no disponibles. Nuevo intento en ${delay} segundos."
+            sleep "$delay"
+          done
+
+          cd ..
+          mkdir -p artifacts
 
           mapfile -t APK_FILES < <(
-            find gen/android/app/build/outputs/apk \
+            find src-tauri/gen/android/app/build/outputs/apk \
               -type f -name '*.apk' \
               ! -path '*/androidTest/*' | sort
           )
 
           if [ "${#APK_FILES[@]}" -ne 1 ]; then
-            echo "Error: se esperaba un APK universal."
+            echo "::error::Se esperaba exactamente un APK universal."
             printf '%s\\n' "${APK_FILES[@]}"
             exit 1
           fi
 
           RAW_APK="${APK_FILES[0]}"
           echo "APK generado: $RAW_APK"
-          cp "$RAW_APK" ../artifacts/smartfb2tv-unsigned.apk
+
+          unzip -Z1 "$RAW_APK" | grep -Fqx 'lib/arm64-v8a/libsmartfb2tv_lib.so'
+          unzip -Z1 "$RAW_APK" | grep -Fqx 'lib/armeabi-v7a/libsmartfb2tv_lib.so'
+
+          cp "$RAW_APK" artifacts/smartfb2tv-unsigned.apk
+          echo "Arquitecturas verificadas: ARM64 y ARM32."
 
       - name: Firmar y verificar APK
         env:
@@ -174,9 +224,13 @@ jobs:
             --out artifacts/smartfb2tv-android.apk \
             artifacts/smartfb2tv-unsigned.apk
 
-          "$BUILD_TOOLS/apksigner" verify artifacts/smartfb2tv-android.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose artifacts/smartfb2tv-android.apk
 
-          rm -f "$KEYSTORE" artifacts/smartfb2tv-unsigned.apk
+          rm -f "$KEYSTORE" \
+            artifacts/smartfb2tv-unsigned.apk \
+            artifacts/smartfb2tv-android.apk.idsig
+
+          sha256sum artifacts/smartfb2tv-android.apk
           ls -lh artifacts/
 
       - uses: actions/upload-artifact@v4
@@ -191,6 +245,9 @@ jobs:
   publish-release:
     needs: [build-linux, build-android]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -199,6 +256,14 @@ jobs:
         with:
           path: release_files
           merge-multiple: true
+
+      - name: Verificar paquetes antes de publicar
+        run: |
+          set -euo pipefail
+          test -s release_files/smartfb2tv-linux-amd64.deb
+          test -s release_files/smartfb2tv-linux-x86_64.rpm
+          test -s release_files/SmartFB2TV-x86_64.AppImage
+          test -s release_files/smartfb2tv-android.apk
 
       - name: Empaquetar Roku
         run: |
@@ -216,6 +281,8 @@ jobs:
                       full = os.path.join(root, fn)
                       zf.write(full, os.path.relpath(full, "roku"))
           PY
+
+          test -s release_files/smartfb2tv-roku.zip
 
       - name: Publicar GitHub Release
         uses: softprops/action-gh-release@v2
