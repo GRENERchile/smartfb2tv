@@ -42,6 +42,9 @@ fn normalize_facebook_url(raw: &str) -> Result<Url, String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Solo se admiten enlaces HTTP o HTTPS de Facebook.".into());
     }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("El enlace contiene credenciales no permitidas.".into());
+    }
 
     let host = url.host_str().unwrap_or_default();
     if !is_facebook_host(host) {
@@ -227,7 +230,11 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
 
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.url().host_str().map(is_facebook_host).unwrap_or(false) {
+            let allowed_host = attempt.url().host_str().map(is_facebook_host).unwrap_or(false);
+            if attempt.url().scheme() == "https"
+                && attempt.previous().len() < 8
+                && allowed_host
+            {
                 attempt.follow()
             } else {
                 attempt.stop()
@@ -412,6 +419,7 @@ mod tests {
         assert!(normalize_facebook_url("http://127.0.0.1:9876/").is_err());
         assert!(normalize_facebook_url("https://example.com/video").is_err());
         assert!(normalize_facebook_url("file:///etc/passwd").is_err());
+        assert!(normalize_facebook_url("https://user:pass@facebook.com/watch/?v=123").is_err());
     }
 
     #[test]
