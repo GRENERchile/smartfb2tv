@@ -37,6 +37,7 @@ La presencia de código integrado no significa que Instagram o TikTok ya estén 
 | Diagnóstico Facebook | Quitar query/fragment y credenciales de URL de los mensajes |
 | Diagnóstico de cuerpo | Redactar tokens y ocultar URLs externas antes de mostrar el fragmento |
 | Adaptadores | Canonicalización de Reels/posts públicos, rechazo de Stories, ID TikTok, URL del player y endpoint Meta |
+| Estado remoto | Deserialización de payload antiguo sin platform/playback_mode y roundtrip con los campos nuevos |
 
 Las pruebas unitarias no hacen llamadas a Facebook, Instagram ni TikTok y no demuestran disponibilidad real de los proveedores.
 
@@ -75,6 +76,7 @@ Las pruebas unitarias no hacen llamadas a Facebook, Instagram ni TikTok y no dem
 3. El flujo QR y el esquema de mensajes v1.2.1 permanecen compatibles.
 4. Facebook tiene registro inequívoco de etapa y una matriz de resultados para URLs públicas.
 5. Instagram y TikTok sólo se declaran compatibles después de validar su reproductor oficial en Linux y Android TV; el CI de Rust no verifica render web ni disponibilidad del proveedor.
+6. Los payloads antiguos de NowPlaying se deserializan sin los campos opcionales; el control remoto nuevo debe mostrar las capacidades correctas según la plataforma.
 6. APK universal está firmado y contiene ARMv7 y ARM64.
 7. Reproducción comprobada en Android 9/ARMv7 y regresión Linux/Roku documentadas.
 8. Ninguna Release existente se sustituye por un build candidato inestable.
