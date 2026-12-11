@@ -127,7 +127,13 @@ function showEmbeddedPlayer(media) {
 
   document.getElementById('player-title').textContent = media.title || 'Reproducción integrada';
   document.getElementById('sub-badge').textContent = media.platform.toUpperCase() + ' · reproductor oficial';
-  document.getElementById('dl-badge').textContent = '';
+  const diagnostic = String(media.diagnostic || '');
+  const statusMatch = diagnostic.match(/HTTP\s+(\d{3})/i);
+  const diagnosticBadge = document.getElementById('dl-badge');
+  diagnosticBadge.textContent = diagnostic
+    ? (statusMatch ? 'Extracción directa: HTTP ' + statusMatch[1] : 'Usando reproducción alternativa oficial')
+    : '';
+  diagnosticBadge.title = diagnostic;
   setMediaControlsForPlayback('embedded', media.platform);
   wakePlayerBar();
 }
