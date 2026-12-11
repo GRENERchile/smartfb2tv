@@ -1141,3 +1141,40 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("Error ejecutando SFb2TV");
 }
+
+#[cfg(test)]
+mod compatibility_tests {
+    use super::NowPlaying;
+
+    #[test]
+    fn now_playing_accepts_legacy_remote_payload_without_platform_fields() {
+        let legacy = r#"{
+            "fb_url": "https://www.facebook.com/watch/?v=123",
+            "title": "Prueba",
+            "position": 15,
+            "duration": 60,
+            "paused": false
+        }"#;
+        let state: NowPlaying = serde_json::from_str(legacy).unwrap();
+        assert_eq!(state.position, 15);
+        assert!(state.platform.is_none());
+        assert!(state.playback_mode.is_none());
+    }
+
+    #[test]
+    fn now_playing_roundtrips_platform_and_playback_mode() {
+        let state = NowPlaying {
+            fb_url: "https://www.tiktok.com/@creator/video/123456789".into(),
+            title: "Video".into(),
+            position: 10,
+            duration: 45,
+            paused: false,
+            platform: Some("tiktok".into()),
+            playback_mode: Some("embedded".into()),
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        let decoded: NowPlaying = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.platform.as_deref(), Some("tiktok"));
+        assert_eq!(decoded.playback_mode.as_deref(), Some("embedded"));
+    }
+}
