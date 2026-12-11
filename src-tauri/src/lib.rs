@@ -78,6 +78,8 @@ struct SavedDevice {
     ip: String,
     #[serde(default = "default_dev_kind")]
     kind: String,
+    #[serde(default)]
+    pin: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -139,6 +141,7 @@ struct OpenResult {
 
 #[derive(Deserialize)]
 struct CastPayload {
+    pin: String,
     fb_url: String,
     position: Option<u64>,
 }
@@ -702,10 +705,18 @@ async fn cast_to_roku(
 }
 
 #[tauri::command]
-async fn cast_to_ip(target_ip: String, fb_url: String, position: u64) -> Result<(), String> {
+async fn cast_to_ip(target_ip: String, target_pin: String, fb_url: String, position: u64) -> Result<(), String> {
+    if target_pin.trim().len() != 6 || !target_pin.trim().chars().all(|c| c.is_ascii_digit()) {
+        return Err("Falta el PIN de 6 dígitos del dispositivo de destino. Vuelve a registrarlo desde su pantalla Control QR.".into());
+    }
     let endpoint = format!("http://{}:9876/cast", target_ip.trim());
-    reqwest::Client::new().post(endpoint).json(&serde_json::json!({ "fb_url": fb_url, "position": position }))
-        .send().await.map_err(|e| format!("No se pudo conectar con {target_ip}: {e}"))?;
+    reqwest::Client::new().post(endpoint).json(&serde_json::json!({
+        "pin": target_pin.trim(),
+        "fb_url": fb_url,
+        "position": position
+    }))
+        .send().await.map_err(|e| format!("No se pudo conectar con {target_ip}: {e}"))?
+        .error_for_status().map_err(|e| format!("El dispositivo rechazó la conexión: {e}"))?;
     Ok(())
 }
 
@@ -769,10 +780,13 @@ async fn serve_vtt(Path(file): Path<String>, State(state): State<AppState>) -> i
 }
 
 async fn receive_cast(State(state): State<AppState>, Json(payload): Json<CastPayload>) -> impl IntoResponse {
+    if payload.pin != state.pin {
+        return (StatusCode::UNAUTHORIZED, [("Access-Control-Allow-Origin", "*")], "PIN incorrecto").into_response();
+    }
     let _ = state.app_handle.emit("remote-cmd", serde_json::json!({
         "action": "play_now", "fb_url": payload.fb_url, "position": payload.position.unwrap_or(0)
     }));
-    (StatusCode::OK, [("Access-Control-Allow-Origin", "*")], "ok")
+    (StatusCode::OK, [("Access-Control-Allow-Origin", "*")], "ok").into_response()
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, Query(q): Query<PinQuery>, State(state): State<AppState>) -> impl IntoResponse {
@@ -950,8 +964,13 @@ pub fn run() {
                 whisper_model: "base".to_string(), download_dir: default_videos_dir.display().to_string(),
                 download_mode: "mp4_vtt".to_string(), sub_size: "medium".to_string(), saved_devices: vec![],
             });
-            let now_nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
-            let pin = format!("{:04}", (now_nanos % 9000) + 1000);
+            let pin_path = data_dir.join("pairing_pin.json");
+            let mut pin: String = load_json(&pin_path, String::new());
+            if pin.len() != 6 || !pin.chars().all(|c| c.is_ascii_digit()) {
+                use rand::Rng;
+                pin = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000u32));
+                let _ = save_json(&pin_path, &pin);
+            }
             let (ws_tx, _) = broadcast::channel::<String>(64);
 
             let state = AppState {
