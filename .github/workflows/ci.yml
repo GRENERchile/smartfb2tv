@@ -37,4 +37,17 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Validar sintaxis JavaScript
-        run: node --check ui/app.js
+        run: |
+          node --check ui/app.js
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          sources = ["ui/index.html", "src-tauri/src/remote_ui.html"]
+          blocks = []
+          for name in sources:
+              html = pathlib.Path(name).read_text(encoding="utf-8")
+              blocks.extend(re.findall(r"<script\\b(?![^>]*\\bsrc=)[^>]*>(.*?)</script>", html, re.I | re.S))
+          pathlib.Path("/tmp/sfb2tv-inline.js").write_text("\\n".join(blocks), encoding="utf-8")
+          PY
+          node --check /tmp/sfb2tv-inline.js
