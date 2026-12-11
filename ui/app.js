@@ -136,8 +136,7 @@ function sendTikTokCommand(type, value) {
   if (!currentVideo || currentVideo.playback_mode !== 'embedded' || currentVideo.platform !== 'tiktok') return false;
   const frame = document.getElementById('embed-frame');
   if (!frame.contentWindow || !frame.dataset.origin) return false;
-  const message = { type: type, 'x-tiktok-player': true };
-  if (typeof value === 'number') message.value = value;
+  const message = { type: type, value: typeof value === 'number' ? value : null, 'x-tiktok-player': true };
   frame.contentWindow.postMessage(message, frame.dataset.origin);
   return true;
 }
@@ -334,6 +333,8 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
   clearInterval(subPollTimer);
   prefetchedNext = false;
   overlay.classList.remove('hidden');
+  clearEmbeddedPlayer();
+  setMediaControlsForPlayback('direct', 'facebook');
   document.getElementById('player-title').textContent = 'Identificando plataforma y preparando reproducción...';
   document.getElementById('dl-badge').textContent = '';
   badge.textContent = '';
