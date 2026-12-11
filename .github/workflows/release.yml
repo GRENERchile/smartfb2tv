@@ -83,6 +83,8 @@ jobs:
 
       - name: Instalar Android SDK y NDK
         run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pil
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
@@ -212,8 +214,8 @@ jobs:
       - name: Publicar GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: SmartFB2TV v1.2.0 - GRENER
+          tag_name: v1.2.1
+          name: SmartFB2TV v1.2.1 - GRENER
           target_commitish: main
           overwrite_files: true
           files: release_files/*
