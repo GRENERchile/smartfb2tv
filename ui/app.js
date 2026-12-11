@@ -363,15 +363,16 @@ function openCastModal() {
   ).join('');
   showModal('Proyectar a otra pantalla en Wi-Fi', `
     ${devs ? `<div style="margin-bottom:12px;">${devs}</div>` : ''}
-    <input id="cast-ip" type="text" placeholder="O escribe una IP (ej: 192.168.1.45)" style="width:100%;margin-bottom:10px;" />
+    <input id="cast-ip" type="text" placeholder="O escribe una IP (ej: 192.168.1.45)" style="width:100%;margin-bottom:8px;" />
+    <input id="cast-pin" type="text" inputmode="numeric" maxlength="6" placeholder="PIN de 6 dígitos del SFb2TV destino" style="width:100%;margin-bottom:10px;" />
     <div style="display:flex;gap:8px;justify-content:center;"><button id="btn-send-cast" class="primary" tabindex="0">📺 Enviar a SFb2TV</button><button id="btn-send-roku" style="background:#662d91;font-weight:700;" tabindex="0">🟣 Enviar a Roku</button></div>
     <p id="cast-msg"></p>
   `);
-  document.getElementById('btn-send-cast').onclick = () => castDirectly(document.getElementById('cast-ip').value, 'sfb2tv');
+  document.getElementById('btn-send-cast').onclick = () => castDirectly(document.getElementById('cast-ip').value, 'sfb2tv', document.getElementById('cast-pin').value.trim());
   document.getElementById('btn-send-roku').onclick = () => castDirectly(document.getElementById('cast-ip').value, 'roku');
 }
-window.castSaved = (i) => { const d = appSettings.saved_devices[i]; if (d) castDirectly(d.ip, d.kind || 'sfb2tv'); };
-window.castDirectly = async (ip, kind = 'sfb2tv') => {
+window.castSaved = (i) => { const d = appSettings.saved_devices[i]; if (d) castDirectly(d.ip, d.kind || 'sfb2tv', d.pin || ''); };
+window.castDirectly = async (ip, kind = 'sfb2tv', targetPin = '') => {
   const pos = Math.floor(document.getElementById('video-el').currentTime || 0);
   try {
     if (kind === 'roku') {
@@ -379,7 +380,8 @@ window.castDirectly = async (ip, kind = 'sfb2tv') => {
       document.getElementById('video-el').pause();
       document.getElementById('cast-msg').textContent = '🟣 ¡Enviado a Roku (' + ip + ')!';
     } else {
-      await invoke('cast_to_ip', { targetIp: ip, fbUrl: currentVideo.fb_url, position: pos });
+      if (!/^\d{6}$/.test(targetPin)) throw new Error('Falta el PIN de 6 dígitos del SFb2TV destino. Registra nuevamente el dispositivo con su PIN de Control QR.');
+      await invoke('cast_to_ip', { targetIp: ip, targetPin, fbUrl: currentVideo.fb_url, position: pos });
       document.getElementById('video-el').pause();
       document.getElementById('cast-msg').textContent = '📺 ¡Enviado a ' + ip + '!';
     }
@@ -465,12 +467,20 @@ document.getElementById('sub-lang').onchange = async (e) => {
 };
 
 document.getElementById('btn-add-device').onclick = () => {
-  const n = document.getElementById('dev-name').value.trim(), ip = document.getElementById('dev-ip').value.trim();
+  const n = document.getElementById('dev-name').value.trim();
+  const ip = document.getElementById('dev-ip').value.trim();
+  const kind = document.getElementById('dev-kind').value;
+  const pin = document.getElementById('dev-pin').value.trim();
   if (n && ip) {
+    if (kind !== 'roku' && !/^\d{6}$/.test(pin)) {
+      alert('Introduce el PIN de 6 dígitos que aparece en Control QR del dispositivo destino.');
+      return;
+    }
     appSettings.saved_devices = appSettings.saved_devices || [];
-    appSettings.saved_devices.push({ name: n, ip, kind: document.getElementById('dev-kind').value });
+    appSettings.saved_devices.push({ name: n, ip, kind, pin: kind === 'roku' ? '' : pin });
     document.getElementById('dev-name').value = '';
     document.getElementById('dev-ip').value = '';
+    document.getElementById('dev-pin').value = '';
     renderSavedDevices();
   }
 };
@@ -501,12 +511,60 @@ document.getElementById('video-el').addEventListener('pause', wakePlayerBar);
 document.getElementById('video-el').addEventListener('play', wakePlayerBar);
 window.addEventListener('resize', applyTransform);
 
+function moveDirectionalFocus(direction, scopeSelector) {
+  const selector = [
+    `${scopeSelector} button`,
+    `${scopeSelector} input`,
+    `${scopeSelector} select`,
+    `${scopeSelector} textarea`,
+    `${scopeSelector} a[href]`,
+    `${scopeSelector} [tabindex]`
+  ].join(', ');
+  const focusables = Array.from(document.querySelectorAll(selector))
+    .filter(el => el.tabIndex >= 0 && !el.disabled && el.offsetParent !== null);
+  const current = document.activeElement;
+
+  if (!current || !focusables.includes(current)) {
+    if (focusables[0]) focusables[0].focus();
+    return;
+  }
+
+  const r0 = current.getBoundingClientRect();
+  const cx0 = r0.left + r0.width / 2;
+  const cy0 = r0.top + r0.height / 2;
+  let best = null;
+  let bestScore = Infinity;
+
+  for (const el of focusables) {
+    if (el === current) continue;
+    const r = el.getBoundingClientRect();
+    const dx = r.left + r.width / 2 - cx0;
+    const dy = r.top + r.height / 2 - cy0;
+    const inDirection =
+      (direction === 'ArrowRight' && dx > 10) ||
+      (direction === 'ArrowLeft' && dx < -10) ||
+      (direction === 'ArrowDown' && dy > 10) ||
+      (direction === 'ArrowUp' && dy < -10);
+    if (!inDirection) continue;
+
+    const score = (direction === 'ArrowLeft' || direction === 'ArrowRight')
+      ? Math.abs(dx) + Math.abs(dy) * 2.5
+      : Math.abs(dy) + Math.abs(dx) * 2.5;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+
+  if (best) best.focus();
+}
+
 document.addEventListener('keydown', (e) => {
-  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  const active = document.activeElement;
+  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName);
   const modalOpen = !document.getElementById('modal-overlay').classList.contains('hidden');
   const playerOpen = !document.getElementById('player-overlay').classList.contains('hidden');
+  const directions = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  const activateKeys = ['Enter', 'NumpadEnter', 'Select', 'DPAD_CENTER'];
 
-  if (e.key === 'Escape' || e.key === 'GoBack') {
+  if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
     if (modalOpen) document.getElementById('modal-overlay').classList.add('hidden');
     else if (playerOpen) closePlayer();
     return;
@@ -514,16 +572,41 @@ document.addEventListener('keydown', (e) => {
 
   if (playerOpen && !modalOpen && !inInput) {
     wakePlayerBar();
-    const v = document.getElementById('video-el');
-    if (e.key === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); v.currentTime = Math.max(0, v.currentTime - 5); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); v.currentTime = v.currentTime + 5; }
-    else if (e.key.toLowerCase() === 'f') {
+    const video = document.getElementById('video-el');
+    const focusInBar = document.getElementById('player-bar').contains(active);
+
+    if (directions.includes(e.key)) {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || focusInBar) {
+        e.preventDefault();
+        moveDirectionalFocus(e.key, '#player-bar');
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        video.currentTime = Math.max(0, video.currentTime - 5);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        video.currentTime += 5;
+      }
+      return;
+    }
+
+    if (activateKeys.includes(e.key) && active?.matches('button,[tabindex="0"]')) {
+      e.preventDefault();
+      active.click();
+      return;
+    }
+
+    if (e.key === ' ' || e.key === 'MediaPlayPause') {
+      e.preventDefault();
+      video.paused ? video.play() : video.pause();
+    } else if (e.key === 'MediaPlay') {
+      video.play();
+    } else if (e.key === 'MediaPause') {
+      video.pause();
+    } else if (e.key.toLowerCase() === 'f') {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       else document.documentElement.requestFullscreen().catch(() => {});
-    }
-    else if (e.key.toLowerCase() === 'r') cycleRotate();
-    else if (e.key.toLowerCase() === 'm') v.muted = !v.muted;
+    } else if (e.key.toLowerCase() === 'r') cycleRotate();
+    else if (e.key.toLowerCase() === 'm') video.muted = !video.muted;
     else if (e.key.toLowerCase() === 's') {
       const sel = document.getElementById('sub-lang');
       sel.value = sel.value === 'off' ? (appSettings.sub_lang || 'es') : 'off';
@@ -532,29 +615,16 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (!playerOpen && !inInput && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-    const focusables = Array.from(document.querySelectorAll('#app [tabindex="0"], #modal-overlay [tabindex="0"]'))
-      .filter(el => el.offsetParent !== null);
-    const cur = document.activeElement;
-    if (!cur || !focusables.includes(cur)) {
-      if (focusables[0]) { e.preventDefault(); focusables[0].focus(); }
-      return;
-    }
-    const r0 = cur.getBoundingClientRect();
-    const cx0 = r0.left + r0.width / 2, cy0 = r0.top + r0.height / 2;
-    let best = null, bestScore = Infinity;
-    for (const el of focusables) {
-      if (el === cur) continue;
-      const r = el.getBoundingClientRect();
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      const dx = cx - cx0, dy = cy - cy0;
-      const ok = (e.key === 'ArrowRight' && dx > 10) || (e.key === 'ArrowLeft' && dx < -10) ||
-                 (e.key === 'ArrowDown' && dy > 10) || (e.key === 'ArrowUp' && dy < -10);
-      if (!ok) continue;
-      const dist = (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? Math.abs(dx) + Math.abs(dy) * 2.5 : Math.abs(dy) + Math.abs(dx) * 2.5;
-      if (dist < bestScore) { bestScore = dist; best = el; }
-    }
-    if (best) { e.preventDefault(); best.focus(); }
+  if (!inInput && directions.includes(e.key)) {
+    e.preventDefault();
+    if (modalOpen) moveDirectionalFocus(e.key, '#modal-overlay');
+    else moveDirectionalFocus(e.key, '#app');
+    return;
+  }
+
+  if (!inInput && activateKeys.includes(e.key) && active?.matches('[tabindex="0"]')) {
+    e.preventDefault();
+    active.click();
   }
 });
 
@@ -622,26 +692,50 @@ window.onAndroidBackPressed = () => {
 
 window.onAndroidShared = (rawText) => {
   const match = String(rawText || '').match(/https?:\/\/\S+/i);
-  const url = match ? match[0] : String(rawText || '').trim();
+  const url = match ? match[0].replace(/[),.;]+$/, '') : String(rawText || '').trim();
   if (!url) return;
   document.getElementById('fb-url').value = url;
 
-  const rokus = (appSettings.saved_devices || []).filter(d => d.kind === 'roku');
-  const sfbDevs = (appSettings.saved_devices || []).filter(d => d.kind !== 'roku');
-  const rokuBtns = rokus.map((r, i) =>
-    `<button style="width:100%;margin:4px 0;background:#662d91;font-weight:700;" onclick="sendSharedToRoku('${r.ip}','${url.replace(/'/g,"\'")}')">🟣 Ver directo en ${escapeHtml(r.name)} (${r.ip})</button>`
-  ).join('');
-  const sfbBtns = sfbDevs.map((d) =>
-    `<button style="width:100%;margin:4px 0;" onclick="sendSharedToSfb('${d.ip}','${url.replace(/'/g,"\'")}')">📺 Enviar a ${escapeHtml(d.name)} (${d.ip})</button>`
-  ).join('');
-
   showModal('Enlace recibido en SFb2TV', `
-    <p style="font-size:13px;word-break:break-all;color:#ccc;">${escapeHtml(url)}</p>
-    <button class="primary" style="width:100%;margin:6px 0;" onclick="document.getElementById('modal-overlay').classList.add('hidden');playFacebookUrl('${url.replace(/'/g,"\'")}',0)">▶ Reproducir aquí</button>
-    <button style="width:100%;margin:4px 0;" onclick="invoke('add_to_queue',{fbUrl:'${url.replace(/'/g,"\'")}',title:null}).then(()=>{document.getElementById('modal-overlay').classList.add('hidden');refreshLists();})">➕ Añadir a la cola</button>
-    ${rokuBtns}
-    ${sfbBtns}
+    <p id="shared-url" style="font-size:13px;word-break:break-all;color:#ccc;"></p>
+    <button id="shared-play" class="primary" style="width:100%;margin:6px 0;">▶ Reproducir aquí</button>
+    <button id="shared-queue" style="width:100%;margin:4px 0;">➕ Añadir a la cola</button>
+    <div id="shared-device-actions"></div>
   `);
+
+  document.getElementById('shared-url').textContent = url;
+  document.getElementById('shared-play').addEventListener('click', () => {
+    document.getElementById('modal-overlay').classList.add('hidden');
+    playFacebookUrl(url, 0);
+  });
+  document.getElementById('shared-queue').addEventListener('click', async () => {
+    await invoke('add_to_queue', { fbUrl: url, title: 'Enviado desde Android' });
+    document.getElementById('modal-overlay').classList.add('hidden');
+    refreshLists();
+  });
+
+  const actions = document.getElementById('shared-device-actions');
+  const devices = appSettings.saved_devices || [];
+  devices.forEach(device => {
+    const button = document.createElement('button');
+    button.style.width = '100%';
+    button.style.margin = '4px 0';
+    if (device.kind === 'roku') {
+      button.style.background = '#662d91';
+      button.style.fontWeight = '700';
+      button.textContent = `🟣 Ver directo en ${device.name} (${device.ip})`;
+      button.addEventListener('click', () => sendSharedToRoku(device.ip, url));
+    } else {
+      button.textContent = `📺 Enviar a ${device.name} (${device.ip})`;
+      button.addEventListener('click', () => sendSharedToSfb(device.ip, url, device.pin || ''));
+    }
+    actions.appendChild(button);
+  });
+  if (!devices.length) {
+    const note = document.createElement('p');
+    note.textContent = 'No hay otras pantallas guardadas.';
+    actions.appendChild(note);
+  }
 };
 
 window.sendSharedToRoku = async (ip, url) => {
@@ -651,9 +745,10 @@ window.sendSharedToRoku = async (ip, url) => {
     alert('🟣 ¡Enviado a Roku!');
   } catch (e) { alert(e); }
 };
-window.sendSharedToSfb = async (ip, url) => {
+window.sendSharedToSfb = async (ip, url, targetPin = '') => {
   try {
-    await invoke('cast_to_ip', { targetIp: ip, fbUrl: url, position: 0 });
+    if (!/^\d{6}$/.test(targetPin)) throw new Error('Falta el PIN de 6 dígitos del SFb2TV destino.');
+    await invoke('cast_to_ip', { targetIp: ip, targetPin, fbUrl: url, position: 0 });
     document.getElementById('modal-overlay').classList.add('hidden');
     alert('📺 ¡Enviado!');
   } catch (e) { alert(e); }

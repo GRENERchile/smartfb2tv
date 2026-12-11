@@ -78,6 +78,8 @@ struct SavedDevice {
     ip: String,
     #[serde(default = "default_dev_kind")]
     kind: String,
+    #[serde(default)]
+    pin: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -113,6 +115,7 @@ struct AppState {
     default_videos_dir: PathBuf,
     pin: String,
     streams: Arc<Mutex<HashMap<String, String>>>,
+    stream_refs: Arc<Mutex<HashMap<String, String>>>,
     vtts: Arc<Mutex<HashMap<String, String>>>,
     sub_status: Arc<Mutex<HashMap<String, String>>>,
     active_run: Arc<Mutex<(String, u64)>>,
@@ -138,6 +141,7 @@ struct OpenResult {
 
 #[derive(Deserialize)]
 struct CastPayload {
+    pin: String,
     fb_url: String,
     position: Option<u64>,
 }
@@ -233,6 +237,7 @@ async fn open_facebook_video(
     let info = extract_facebook_video(fb_url.trim()).await?;
     let rid = next_run_id(&state, &info.id);
     state.streams.lock().unwrap().insert(info.id.clone(), info.stream_url.clone());
+    state.stream_refs.lock().unwrap().insert(info.id.clone(), info.fb_url.clone());
 
     let (cfg_lang, cfg_model) = {
         let s = state.settings.lock().unwrap();
@@ -302,6 +307,7 @@ async fn restart_subtitles(id: String, lang: String, state: tauri::State<'_, App
 async fn prefetch_facebook_video(fb_url: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
     if let Ok(info) = extract_facebook_video(fb_url.trim()).await {
         state.streams.lock().unwrap().insert(info.id.clone(), info.stream_url);
+        state.stream_refs.lock().unwrap().insert(info.id.clone(), info.fb_url.clone());
         if let Some(vtt) = info.native_vtt { state.vtts.lock().unwrap().insert(info.id, vtt); }
     }
     Ok(())
@@ -339,6 +345,7 @@ async fn download_video_task(state: AppState, fb_url: String) {
 
     let mut resp = match state.client.get(&info.stream_url)
         .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36")
+        .header("Referer", &info.fb_url)
         .send().await {
         Ok(r) => r,
         Err(e) => {
@@ -698,10 +705,18 @@ async fn cast_to_roku(
 }
 
 #[tauri::command]
-async fn cast_to_ip(target_ip: String, fb_url: String, position: u64) -> Result<(), String> {
+async fn cast_to_ip(target_ip: String, target_pin: String, fb_url: String, position: u64) -> Result<(), String> {
+    if target_pin.trim().len() != 6 || !target_pin.trim().chars().all(|c| c.is_ascii_digit()) {
+        return Err("Falta el PIN de 6 dígitos del dispositivo de destino. Vuelve a registrarlo desde su pantalla Control QR.".into());
+    }
     let endpoint = format!("http://{}:9876/cast", target_ip.trim());
-    reqwest::Client::new().post(endpoint).json(&serde_json::json!({ "fb_url": fb_url, "position": position }))
-        .send().await.map_err(|e| format!("No se pudo conectar con {target_ip}: {e}"))?;
+    reqwest::Client::new().post(endpoint).json(&serde_json::json!({
+        "pin": target_pin.trim(),
+        "fb_url": fb_url,
+        "position": position
+    }))
+        .send().await.map_err(|e| format!("No se pudo conectar con {target_ip}: {e}"))?
+        .error_for_status().map_err(|e| format!("El dispositivo rechazó la conexión: {e}"))?;
     Ok(())
 }
 
@@ -722,11 +737,14 @@ fn detect_local_ip() -> String {
 }
 
 async fn proxy_stream(Path(id): Path<String>, headers: HeaderMap, State(state): State<AppState>) -> impl IntoResponse {
-    let url = { state.streams.lock().unwrap().get(&id).cloned() };
-    let Some(target) = url else { return (StatusCode::NOT_FOUND, "Stream no encontrado").into_response(); };
+    let target = { state.streams.lock().unwrap().get(&id).cloned() };
+    let Some(target) = target else { return (StatusCode::NOT_FOUND, "Stream no encontrado").into_response(); };
+    let referer = state.stream_refs.lock().unwrap().get(&id).cloned()
+        .unwrap_or_else(|| "https://www.facebook.com/".to_string());
 
     let mut req = state.client.get(&target)
-        .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36");
+        .header("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36")
+        .header("Referer", referer);
     if let Some(r) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) { req = req.header(header::RANGE, r); }
 
     let Ok(res) = req.send().await else { return (StatusCode::BAD_GATEWAY, "Error de red CDN").into_response(); };
@@ -762,10 +780,13 @@ async fn serve_vtt(Path(file): Path<String>, State(state): State<AppState>) -> i
 }
 
 async fn receive_cast(State(state): State<AppState>, Json(payload): Json<CastPayload>) -> impl IntoResponse {
+    if payload.pin != state.pin {
+        return (StatusCode::UNAUTHORIZED, [("Access-Control-Allow-Origin", "*")], "PIN incorrecto").into_response();
+    }
     let _ = state.app_handle.emit("remote-cmd", serde_json::json!({
         "action": "play_now", "fb_url": payload.fb_url, "position": payload.position.unwrap_or(0)
     }));
-    (StatusCode::OK, [("Access-Control-Allow-Origin", "*")], "ok")
+    (StatusCode::OK, [("Access-Control-Allow-Origin", "*")], "ok").into_response()
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, Query(q): Query<PinQuery>, State(state): State<AppState>) -> impl IntoResponse {
@@ -943,13 +964,19 @@ pub fn run() {
                 whisper_model: "base".to_string(), download_dir: default_videos_dir.display().to_string(),
                 download_mode: "mp4_vtt".to_string(), sub_size: "medium".to_string(), saved_devices: vec![],
             });
-            let now_nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
-            let pin = format!("{:04}", (now_nanos % 9000) + 1000);
+            let pin_path = data_dir.join("pairing_pin.json");
+            let mut pin: String = load_json(&pin_path, String::new());
+            if pin.len() != 6 || !pin.chars().all(|c| c.is_ascii_digit()) {
+                use rand::Rng;
+                pin = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000u32));
+                let _ = save_json(&pin_path, &pin);
+            }
             let (ws_tx, _) = broadcast::channel::<String>(64);
 
             let state = AppState {
                 data_dir, default_videos_dir, pin,
                 streams: Arc::new(Mutex::new(HashMap::new())),
+                stream_refs: Arc::new(Mutex::new(HashMap::new())),
                 vtts: Arc::new(Mutex::new(HashMap::new())),
                 sub_status: Arc::new(Mutex::new(HashMap::new())),
                 active_run: Arc::new(Mutex::new((String::new(), 0))),

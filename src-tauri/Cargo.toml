@@ -1,6 +1,6 @@
 [package]
 name = "smartfb2tv"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2021"
 
 [lib]
@@ -24,6 +24,8 @@ regex = "1"
 axum = { version = "0.7", features = ["ws"] }
 qrcode = "0.14"
 urlencoding = "2.1"
+url = "2"
+rand = "0.8"
 whisper-rs = { version = "0.13", optional = true }
 
 [profile.dev]
