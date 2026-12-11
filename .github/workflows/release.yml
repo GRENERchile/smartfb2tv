@@ -186,7 +186,7 @@ jobs:
 
           if [ "${#APK_FILES[@]}" -ne 1 ]; then
             echo "::error::Se esperaba exactamente un APK universal."
-            printf '%s\\n' "${APK_FILES[@]}"
+            printf '%s\n' "${APK_FILES[@]}"
             exit 1
           fi
 
