@@ -88,7 +88,7 @@ function setMediaControlsForPlayback(mode, platform) {
   ['speed-sel', 'btn-mode', 'btn-rotate', 'btn-mirror', 'sub-lang', 'btn-download-pc'].forEach((id) => {
     document.getElementById(id).disabled = embedded;
   });
-  document.getElementById('btn-cast').disabled = embedded && platform !== 'facebook';
+  document.getElementById('btn-cast').disabled = embedded;
 }
 
 function showEmbeddedPlayer(media) {
@@ -551,9 +551,12 @@ window.castDirectly = async (ip, kind = 'sfb2tv', targetPin = '') => {
     ? (currentVideo.position || 0)
     : Math.floor(document.getElementById('video-el').currentTime || 0);
   try {
+    if (currentVideo && currentVideo.playback_mode === 'embedded') {
+      throw new Error('La proyección entre dispositivos está disponible para enlaces Facebook con flujo MP4 directo. Envía el enlace original al otro dispositivo para usar su reproductor integrado.');
+    }
     if (kind === 'roku') {
-      if (currentVideo && currentVideo.platform !== 'facebook') {
-        throw new Error('El reproductor Roku actual solo admite la ruta MP4 directa de Facebook.');
+      if (currentVideo && (currentVideo.platform !== 'facebook' || currentVideo.playback_mode === 'embedded')) {
+        throw new Error('Roku requiere un flujo MP4 directo. El contenido actual utiliza un reproductor web integrado.');
       }
       await invoke('cast_to_roku', { rokuIp: ip, id: currentVideo.id, fbUrl: currentVideo.fb_url, title: currentVideo.title, position: pos });
       document.getElementById('video-el').pause();
@@ -759,12 +762,16 @@ document.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || focusInBar) {
         e.preventDefault();
         moveDirectionalFocus(e.key, '#player-bar');
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
-        video.currentTime = Math.max(0, video.currentTime - 5);
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        video.currentTime += 5;
+        if (currentVideo && currentVideo.playback_mode === 'embedded' && currentVideo.platform === 'tiktok') {
+          const delta = e.key === 'ArrowLeft' ? -5 : 5;
+          sendTikTokCommand('seekTo', Math.max(0, (currentVideo.position || 0) + delta));
+        } else if (currentVideo && currentVideo.playback_mode === 'embedded') {
+          document.getElementById('sub-badge').textContent = 'Usa los controles del reproductor integrado';
+        } else {
+          video.currentTime = Math.max(0, (video.currentTime || 0) + (e.key === 'ArrowLeft' ? -5 : 5));
+        }
       }
       return;
     }
@@ -777,11 +784,19 @@ document.addEventListener('keydown', (e) => {
 
     if (e.key === ' ' || e.key === 'MediaPlayPause') {
       e.preventDefault();
-      video.paused ? video.play() : video.pause();
+      if (currentVideo && currentVideo.playback_mode === 'embedded' && currentVideo.platform === 'tiktok') {
+        sendTikTokCommand(embeddedPlaying ? 'pause' : 'play');
+      } else if (currentVideo && currentVideo.playback_mode === 'embedded') {
+        document.getElementById('sub-badge').textContent = 'Usa los controles del reproductor integrado';
+      } else {
+        video.paused ? video.play() : video.pause();
+      }
     } else if (e.key === 'MediaPlay') {
-      video.play();
+      if (currentVideo && currentVideo.playback_mode === 'embedded' && currentVideo.platform === 'tiktok') sendTikTokCommand('play');
+      else if (!currentVideo || currentVideo.playback_mode !== 'embedded') video.play();
     } else if (e.key === 'MediaPause') {
-      video.pause();
+      if (currentVideo && currentVideo.playback_mode === 'embedded' && currentVideo.platform === 'tiktok') sendTikTokCommand('pause');
+      else if (!currentVideo || currentVideo.playback_mode !== 'embedded') video.pause();
     } else if (e.key.toLowerCase() === 'f') {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       else document.documentElement.requestFullscreen().catch(() => {});
