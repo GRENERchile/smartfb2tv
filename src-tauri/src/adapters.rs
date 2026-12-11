@@ -105,7 +105,7 @@ fn tiktok_video_id(url: &Url) -> Option<String> {
 
 fn tiktok_player_url(id: &str) -> String {
     format!(
-        "https://www.tiktok.com/player/v1/{id}?controls=1&play_button=1&progress_bar=1&fullscreen=1"
+        "https://www.tiktok.com/player/v1/{id}?controls=1&play_button=1&progress_bar=1&fullscreen_button=1&autoplay=1"
     )
 }
 
@@ -282,7 +282,7 @@ mod tests {
     fn builds_official_tiktok_embed_player_url() {
         assert_eq!(
             tiktok_player_url("123456789"),
-            "https://www.tiktok.com/player/v1/123456789?controls=1&play_button=1&progress_bar=1&fullscreen=1"
+            "https://www.tiktok.com/player/v1/123456789?controls=1&play_button=1&progress_bar=1&fullscreen_button=1&autoplay=1"
         );
     }
 
