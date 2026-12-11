@@ -189,6 +189,13 @@ pub async fn resolve_embedded(
             let mut source = parse_share_url(raw_url)?;
             source.set_scheme("https")
                 .map_err(|_| "No se pudo normalizar el enlace de Facebook a HTTPS.".to_string())?;
+            let host = source.host_str().unwrap_or_default().to_ascii_lowercase();
+            if matches_domain(&host, "fb.watch") || matches_domain(&host, "fb.com") {
+                source = follow_allowed_redirects(
+                    source,
+                    &["facebook.com", "fb.watch", "fb.com"],
+                ).await?;
+            }
             let html = fetch_meta_oembed(platform, &source).await?;
             let id = format!("fb_{}", stable_hash(source.as_str()));
             Ok(EmbeddedPlayback {
