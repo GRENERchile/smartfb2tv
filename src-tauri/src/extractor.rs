@@ -252,6 +252,7 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
 
     let user_agent = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
     let mut last_error = "Facebook no entregó un flujo de vídeo público reconocible.".to_string();
+    let mut attempt_diagnostics: Vec<String> = Vec::new();
 
     for candidate in candidates {
         let response = client
@@ -266,7 +267,15 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
         let response = match response {
             Ok(r) => r,
             Err(e) => {
-                last_error = format!("Error de red al consultar Facebook: {e}");
+                let reason = if e.is_timeout() {
+                    "tiempo de espera agotado"
+                } else if e.is_connect() {
+                    "no se pudo establecer conexión"
+                } else {
+                    "fallo en la solicitud HTTP"
+                };
+                last_error = format!("Error de red al consultar Facebook: {reason}.");
+                attempt_diagnostics.push(format!("{}: {reason}", safe_url_label(&candidate)));
                 continue;
             }
         };
@@ -293,7 +302,7 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
                 })
                 .unwrap_or_else(|| "no indicada".to_string());
             let body_preview = match response.chunk().await {
-                Ok(Some(bytes)) => diagnostic_body_preview(&String::from_utf8_lossy(&bytes)),
+                Ok(Some(bytes)) => diagnostic_body_preview(&String::from_utf8_lossy(&bytes[..bytes.len().min(4096)])),
                 Ok(None) => "cuerpo vacío".to_string(),
                 Err(_) => "no se pudo leer el cuerpo de error".to_string(),
             };
@@ -313,6 +322,7 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
                 429 => format!("Facebook limitó temporalmente las solicitudes. {details}"),
                 _ => format!("Facebook respondió con HTTP {}. {details}", status.as_u16()),
             };
+            attempt_diagnostics.push(last_error.clone());
             continue;
         }
 
@@ -327,11 +337,13 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
 
         if looks_like_login_wall(&html, &final_url) {
             last_error = "Este contenido requiere iniciar sesión en Facebook. SmartFB2TV solo procesa enlaces públicos sin autenticación.".into();
+            attempt_diagnostics.push(format!("Página accesible con formulario o redirección de inicio de sesión: {}", safe_url_label(&Url::parse(&final_url).unwrap_or_else(|_| initial_url.clone()))));
             continue;
         }
 
         let Some(stream_url) = extract_stream_url(&html) else {
             last_error = "Facebook entregó la página, pero no expuso un flujo de vídeo público. Puede ser una publicación privada, una página de acceso restringido o un formato aún no compatible.".into();
+            attempt_diagnostics.push(format!("HTTP 200 sin URL multimedia reconocida: {}", safe_url_label(&Url::parse(&final_url).unwrap_or_else(|_| initial_url.clone()))));
             continue;
         };
 
@@ -374,7 +386,14 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
         });
     }
 
-    Err(last_error)
+    if attempt_diagnostics.is_empty() {
+        Err(last_error)
+    } else {
+        Err(format!(
+            "{last_error} Diagnóstico de intentos: {}",
+            attempt_diagnostics.join(" || ")
+        ))
+    }
 }
 
 #[cfg(test)]
