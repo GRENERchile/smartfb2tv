@@ -736,6 +736,9 @@ async fn cast_to_roku(
     position: u64,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
+    if platform::detect_media_platform(&fb_url)? != platform::MediaPlatform::Facebook {
+        return Err("Roku solo admite enlaces Facebook que puedan resolverse a un flujo MP4 directo.".to_string());
+    }
     let ip = roku_ip.trim();
     let cached_url = { state.streams.lock().unwrap().get(&id).cloned() };
     let stream_url = match cached_url {
@@ -955,7 +958,12 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
                                     tauri::async_runtime::spawn(async move {
                                         *st.download_status.lock().unwrap() = "🟣 Enviando a Roku...".to_string();
                                         broadcast_sync(&st);
-                                        match extract_facebook_video(&fb_url).await {
+                                        let roku_source = match platform::detect_media_platform(&fb_url) {
+                                            Ok(platform::MediaPlatform::Facebook) => extract_facebook_video(&fb_url).await,
+                                            Ok(_) => Err("Roku solo admite enlaces Facebook con flujo MP4 directo.".to_string()),
+                                            Err(error) => Err(error),
+                                        };
+                                        match roku_source {
                                             Ok(info) => {
                                                 let mut sub_url = String::new();
                                                 if let Some(vtt) = &info.native_vtt {
