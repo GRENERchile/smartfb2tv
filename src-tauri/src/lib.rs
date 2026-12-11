@@ -831,8 +831,35 @@ async fn proxy_stream(Path(id): Path<String>, headers: HeaderMap, State(state): 
         .header("Referer", referer);
     if let Some(r) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) { req = req.header(header::RANGE, r); }
 
-    let Ok(res) = req.send().await else { return (StatusCode::BAD_GATEWAY, "Error de red CDN").into_response(); };
-    let status = StatusCode::from_u16(res.status().as_u16()).unwrap_or(StatusCode::OK);
+    let res = match req.send().await {
+        Ok(response) => response,
+        Err(_) => {
+            let _ = state.app_handle.emit("stream-error", serde_json::json!({
+                "id": id,
+                "stage": "cdn",
+                "status": 502,
+                "category": "network",
+                "message": "No se pudo establecer conexión con el servidor multimedia."
+            }));
+            return (StatusCode::BAD_GATEWAY, "Error de red CDN").into_response();
+        }
+    };
+
+    let upstream_status = res.status();
+    if !upstream_status.is_success() {
+        let content_type = res.headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("no indicado");
+        let _ = state.app_handle.emit("stream-error", serde_json::json!({
+            "id": id,
+            "stage": "cdn",
+            "status": upstream_status.as_u16(),
+            "category": "http",
+            "content_type": content_type
+        }));
+    }
+    let status = StatusCode::from_u16(upstream_status.as_u16()).unwrap_or(StatusCode::OK);
     let mut out = HeaderMap::new();
     out.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
     for h in [header::CONTENT_TYPE, header::CONTENT_LENGTH, header::CONTENT_RANGE, header::ACCEPT_RANGES] {
