@@ -217,6 +217,7 @@ pub async fn resolve_embedded(
                 title: "Contenido de Instagram".to_string(),
                 embed_html: Some(html),
                 embed_url: None,
+                diagnostic: None,
             })
         }
         MediaPlatform::TikTok => {
