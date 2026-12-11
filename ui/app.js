@@ -363,15 +363,16 @@ function openCastModal() {
   ).join('');
   showModal('Proyectar a otra pantalla en Wi-Fi', `
     ${devs ? `<div style="margin-bottom:12px;">${devs}</div>` : ''}
-    <input id="cast-ip" type="text" placeholder="O escribe una IP (ej: 192.168.1.45)" style="width:100%;margin-bottom:10px;" />
+    <input id="cast-ip" type="text" placeholder="O escribe una IP (ej: 192.168.1.45)" style="width:100%;margin-bottom:8px;" />
+    <input id="cast-pin" type="text" inputmode="numeric" maxlength="6" placeholder="PIN de 6 dígitos del SFb2TV destino" style="width:100%;margin-bottom:10px;" />
     <div style="display:flex;gap:8px;justify-content:center;"><button id="btn-send-cast" class="primary" tabindex="0">📺 Enviar a SFb2TV</button><button id="btn-send-roku" style="background:#662d91;font-weight:700;" tabindex="0">🟣 Enviar a Roku</button></div>
     <p id="cast-msg"></p>
   `);
-  document.getElementById('btn-send-cast').onclick = () => castDirectly(document.getElementById('cast-ip').value, 'sfb2tv');
+  document.getElementById('btn-send-cast').onclick = () => castDirectly(document.getElementById('cast-ip').value, 'sfb2tv', document.getElementById('cast-pin').value.trim());
   document.getElementById('btn-send-roku').onclick = () => castDirectly(document.getElementById('cast-ip').value, 'roku');
 }
-window.castSaved = (i) => { const d = appSettings.saved_devices[i]; if (d) castDirectly(d.ip, d.kind || 'sfb2tv'); };
-window.castDirectly = async (ip, kind = 'sfb2tv') => {
+window.castSaved = (i) => { const d = appSettings.saved_devices[i]; if (d) castDirectly(d.ip, d.kind || 'sfb2tv', d.pin || ''); };
+window.castDirectly = async (ip, kind = 'sfb2tv', targetPin = '') => {
   const pos = Math.floor(document.getElementById('video-el').currentTime || 0);
   try {
     if (kind === 'roku') {
@@ -379,7 +380,8 @@ window.castDirectly = async (ip, kind = 'sfb2tv') => {
       document.getElementById('video-el').pause();
       document.getElementById('cast-msg').textContent = '🟣 ¡Enviado a Roku (' + ip + ')!';
     } else {
-      await invoke('cast_to_ip', { targetIp: ip, fbUrl: currentVideo.fb_url, position: pos });
+      if (!/^\d{6}$/.test(targetPin)) throw new Error('Falta el PIN de 6 dígitos del SFb2TV destino. Registra nuevamente el dispositivo con su PIN de Control QR.');
+      await invoke('cast_to_ip', { targetIp: ip, targetPin, fbUrl: currentVideo.fb_url, position: pos });
       document.getElementById('video-el').pause();
       document.getElementById('cast-msg').textContent = '📺 ¡Enviado a ' + ip + '!';
     }
@@ -465,12 +467,20 @@ document.getElementById('sub-lang').onchange = async (e) => {
 };
 
 document.getElementById('btn-add-device').onclick = () => {
-  const n = document.getElementById('dev-name').value.trim(), ip = document.getElementById('dev-ip').value.trim();
+  const n = document.getElementById('dev-name').value.trim();
+  const ip = document.getElementById('dev-ip').value.trim();
+  const kind = document.getElementById('dev-kind').value;
+  const pin = document.getElementById('dev-pin').value.trim();
   if (n && ip) {
+    if (kind !== 'roku' && !/^\d{6}$/.test(pin)) {
+      alert('Introduce el PIN de 6 dígitos que aparece en Control QR del dispositivo destino.');
+      return;
+    }
     appSettings.saved_devices = appSettings.saved_devices || [];
-    appSettings.saved_devices.push({ name: n, ip, kind: document.getElementById('dev-kind').value });
+    appSettings.saved_devices.push({ name: n, ip, kind, pin: kind === 'roku' ? '' : pin });
     document.getElementById('dev-name').value = '';
     document.getElementById('dev-ip').value = '';
+    document.getElementById('dev-pin').value = '';
     renderSavedDevices();
   }
 };
@@ -717,7 +727,7 @@ window.onAndroidShared = (rawText) => {
       button.addEventListener('click', () => sendSharedToRoku(device.ip, url));
     } else {
       button.textContent = `📺 Enviar a ${device.name} (${device.ip})`;
-      button.addEventListener('click', () => sendSharedToSfb(device.ip, url));
+      button.addEventListener('click', () => sendSharedToSfb(device.ip, url, device.pin || ''));
     }
     actions.appendChild(button);
   });
@@ -735,9 +745,10 @@ window.sendSharedToRoku = async (ip, url) => {
     alert('🟣 ¡Enviado a Roku!');
   } catch (e) { alert(e); }
 };
-window.sendSharedToSfb = async (ip, url) => {
+window.sendSharedToSfb = async (ip, url, targetPin = '') => {
   try {
-    await invoke('cast_to_ip', { targetIp: ip, fbUrl: url, position: 0 });
+    if (!/^\d{6}$/.test(targetPin)) throw new Error('Falta el PIN de 6 dígitos del SFb2TV destino.');
+    await invoke('cast_to_ip', { targetIp: ip, targetPin, fbUrl: url, position: 0 });
     document.getElementById('modal-overlay').classList.add('hidden');
     alert('📺 ¡Enviado!');
   } catch (e) { alert(e); }
