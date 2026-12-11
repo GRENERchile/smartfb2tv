@@ -21,10 +21,9 @@ fn matches_domain(host: &str, domain: &str) -> bool {
     host == domain || host.ends_with(&format!(".{domain}"))
 }
 
-/// Recognizes supported social-platform share URLs without performing network requests.
-/// Short-link destinations are not resolved here; adapters must resolve them with
-/// an explicit per-platform redirect allowlist.
-pub fn detect_media_platform(raw: &str) -> Result<MediaPlatform, String> {
+/// Parses a user-supplied share URL. Credentials and non-standard ports are rejected.
+/// This does not make network requests or follow redirects.
+pub fn parse_share_url(raw: &str) -> Result<Url, String> {
     let candidate = raw
         .split_whitespace()
         .find(|part| part.starts_with("http://") || part.starts_with("https://"))
@@ -49,7 +48,21 @@ pub fn detect_media_platform(raw: &str) -> Result<MediaPlatform, String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Solo se admiten enlaces HTTP o HTTPS.".to_string());
     }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("El enlace contiene credenciales no permitidas.".to_string());
+    }
+    if let Some(port) = url.port() {
+        if port != 80 && port != 443 {
+            return Err("El enlace contiene un puerto no permitido.".to_string());
+        }
+    }
+    Ok(url)
+}
 
+/// Identifies a supported platform from the URL host only.
+/// Short-link destinations are resolved by the platform-specific adapter.
+pub fn detect_media_platform(raw: &str) -> Result<MediaPlatform, String> {
+    let url = parse_share_url(raw)?;
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
 
     if matches_domain(&host, "facebook.com")
