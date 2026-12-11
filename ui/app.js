@@ -170,9 +170,16 @@ window.addEventListener('message', (event) => {
     currentVideo.position = Math.max(0, Math.floor(Number(value.currentTime) || 0));
     currentVideo.duration = Math.max(0, Math.floor(Number(value.duration) || 0));
   } else if (message.type === 'onPlayerError') {
-    const code = value && typeof value === 'object' ? value.errorCode : value;
+    const code = Number(value && typeof value === 'object' ? value.errorCode : value);
     const kind = value && typeof value === 'object' ? value.errorType : '';
-    document.getElementById('player-title').textContent = 'TikTok: error ' + code + (kind ? ' (' + kind + ')' : '');
+    const explanations = {
+      1001: 'TikTok no encontró el vídeo o no está disponible para insertar.',
+      2001: 'TikTok no pudo entregar el contenido por un error de servidor.',
+      3001: 'El reproductor de TikTok no pudo decodificar o reproducir el vídeo.',
+      3002: 'El navegador bloqueó la reproducción automática. Selecciona Play en el reproductor.'
+    };
+    document.getElementById('player-title').textContent =
+      explanations[code] || ('TikTok: error ' + code + (kind ? ' (' + kind + ')' : ''));
   }
 });
 
