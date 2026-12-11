@@ -11,10 +11,36 @@ let dlPollTimer = null;
 let hideBarTimer = null;
 let prefetchedNext = false;
 let embeddedPlaying = false;
+let lastStreamDiagnostic = '';
 let appSettings = {
   auto_subs: true, cache_dir: '', sub_lang: 'es', whisper_model: 'base',
   download_dir: '', download_mode: 'mp4_vtt', sub_size: 'medium', saved_devices: []
 };
+
+listen('stream-error', (event) => {
+  const payload = event?.payload;
+  if (!payload || !currentVideo || payload.id !== currentVideo.id) return;
+  const status = Number(payload.status) || 0;
+  const contentType = payload.content_type || '';
+  const reason = payload.category === 'network'
+    ? 'No se pudo establecer conexión con el servidor multimedia.'
+    : status === 400
+      ? 'El CDN rechazó la solicitud del archivo de vídeo.'
+      : status === 401 || status === 403
+        ? 'El CDN no autorizó la descarga del recurso.'
+        : status === 404
+          ? 'El recurso multimedia ya no está disponible.'
+          : status === 429
+            ? 'El CDN limitó temporalmente las solicitudes.'
+            : status >= 500
+              ? 'El CDN respondió con un error temporal del servidor.'
+              : 'El CDN rechazó la solicitud del recurso multimedia.';
+  lastStreamDiagnostic = 'CDN Facebook' + (status ? ' HTTP ' + status : '') + ': ' + reason
+    + (contentType ? ' Content-Type=' + contentType : '');
+  const badge = document.getElementById('dl-badge');
+  badge.textContent = status ? 'CDN Facebook: HTTP ' + status : 'Error de conexión CDN';
+  badge.title = lastStreamDiagnostic;
+}).catch(() => {});
 
 function applySubSize() {
   document.body.classList.remove('sub-small', 'sub-medium', 'sub-large');
@@ -130,8 +156,9 @@ function showEmbeddedPlayer(media) {
   const diagnostic = String(media.diagnostic || '');
   const statusMatch = diagnostic.match(/HTTP\s+(\d{3})/i);
   const diagnosticBadge = document.getElementById('dl-badge');
+  const stageLabel = diagnostic.toLowerCase().startsWith('cdn') ? 'CDN' : 'Extracción directa';
   diagnosticBadge.textContent = diagnostic
-    ? (statusMatch ? 'Extracción directa: HTTP ' + statusMatch[1] : 'Usando reproducción alternativa oficial')
+    ? (statusMatch ? stageLabel + ': HTTP ' + statusMatch[1] : 'Usando reproducción alternativa oficial')
     : '';
   diagnosticBadge.title = diagnostic;
   setMediaControlsForPlayback('embedded', media.platform);
@@ -192,6 +219,8 @@ async function fallbackToOfficialEmbed() {
   try {
     const media = await invoke('open_media_embed', { url: previous.fb_url });
     if (!media || media.mode !== 'embedded') return false;
+    const mediaErrorCode = document.getElementById('video-el').error?.code || 0;
+    media.diagnostic = lastStreamDiagnostic || 'El reproductor HTML5 no pudo iniciar el flujo multimedia (MediaError ' + mediaErrorCode + ').';
     clearInterval(saveTimer);
     clearInterval(subPollTimer);
     currentVideo = { ...previous, playback_mode: 'embedded', platform: media.platform };
@@ -345,6 +374,7 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
   clearInterval(saveTimer);
   clearInterval(subPollTimer);
   prefetchedNext = false;
+  lastStreamDiagnostic = '';
   overlay.classList.remove('hidden');
   clearEmbeddedPlayer();
   setMediaControlsForPlayback('direct', 'facebook');
@@ -700,8 +730,15 @@ document.getElementById('btn-clear-cache').onclick = async () => { await invoke(
 document.getElementById('video-el').addEventListener('ended', playNextInQueue);
 document.getElementById('video-el').addEventListener('error', async () => {
   if (await fallbackToOfficialEmbed()) return;
-  const err = document.getElementById('video-el').error;
-  document.getElementById('player-title').textContent = 'Error de reproducción (código ' + (err ? err.code : '?') + ')';
+  const code = document.getElementById('video-el').error?.code || 0;
+  const reasons = {
+    1: 'Reproducción interrumpida.',
+    2: 'Fallo de red al cargar el recurso (revisa el diagnóstico CDN).',
+    3: 'El decodificador no pudo procesar el audio/vídeo.',
+    4: 'Formato, códec o fuente no compatible.'
+  };
+  document.getElementById('player-title').textContent =
+    reasons[code] || 'Error de reproducción multimedia no identificado.';
 });
 document.getElementById('player-overlay').addEventListener('mousemove', wakePlayerBar);
 document.getElementById('video-el').addEventListener('pause', wakePlayerBar);
