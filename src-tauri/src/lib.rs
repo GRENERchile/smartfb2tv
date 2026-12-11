@@ -113,6 +113,7 @@ struct AppState {
     default_videos_dir: PathBuf,
     pin: String,
     streams: Arc<Mutex<HashMap<String, String>>>,
+    stream_refs: Arc<Mutex<HashMap<String, String>>>,
     vtts: Arc<Mutex<HashMap<String, String>>>,
     sub_status: Arc<Mutex<HashMap<String, String>>>,
     active_run: Arc<Mutex<(String, u64)>>,
@@ -233,6 +234,7 @@ async fn open_facebook_video(
     let info = extract_facebook_video(fb_url.trim()).await?;
     let rid = next_run_id(&state, &info.id);
     state.streams.lock().unwrap().insert(info.id.clone(), info.stream_url.clone());
+    state.stream_refs.lock().unwrap().insert(info.id.clone(), info.fb_url.clone());
 
     let (cfg_lang, cfg_model) = {
         let s = state.settings.lock().unwrap();
@@ -302,6 +304,7 @@ async fn restart_subtitles(id: String, lang: String, state: tauri::State<'_, App
 async fn prefetch_facebook_video(fb_url: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
     if let Ok(info) = extract_facebook_video(fb_url.trim()).await {
         state.streams.lock().unwrap().insert(info.id.clone(), info.stream_url);
+        state.stream_refs.lock().unwrap().insert(info.id.clone(), info.fb_url.clone());
         if let Some(vtt) = info.native_vtt { state.vtts.lock().unwrap().insert(info.id, vtt); }
     }
     Ok(())
@@ -339,6 +342,7 @@ async fn download_video_task(state: AppState, fb_url: String) {
 
     let mut resp = match state.client.get(&info.stream_url)
         .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36")
+        .header("Referer", &info.fb_url)
         .send().await {
         Ok(r) => r,
         Err(e) => {
@@ -722,11 +726,14 @@ fn detect_local_ip() -> String {
 }
 
 async fn proxy_stream(Path(id): Path<String>, headers: HeaderMap, State(state): State<AppState>) -> impl IntoResponse {
-    let url = { state.streams.lock().unwrap().get(&id).cloned() };
-    let Some(target) = url else { return (StatusCode::NOT_FOUND, "Stream no encontrado").into_response(); };
+    let target = { state.streams.lock().unwrap().get(&id).cloned() };
+    let Some(target) = target else { return (StatusCode::NOT_FOUND, "Stream no encontrado").into_response(); };
+    let referer = state.stream_refs.lock().unwrap().get(&id).cloned()
+        .unwrap_or_else(|| "https://www.facebook.com/".to_string());
 
     let mut req = state.client.get(&target)
-        .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36");
+        .header("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36")
+        .header("Referer", referer);
     if let Some(r) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) { req = req.header(header::RANGE, r); }
 
     let Ok(res) = req.send().await else { return (StatusCode::BAD_GATEWAY, "Error de red CDN").into_response(); };
@@ -950,6 +957,7 @@ pub fn run() {
             let state = AppState {
                 data_dir, default_videos_dir, pin,
                 streams: Arc::new(Mutex::new(HashMap::new())),
+                stream_refs: Arc::new(Mutex::new(HashMap::new())),
                 vtts: Arc::new(Mutex::new(HashMap::new())),
                 sub_status: Arc::new(Mutex::new(HashMap::new())),
                 active_run: Arc::new(Mutex::new((String::new(), 0))),
