@@ -32,9 +32,13 @@ fn restricted_redirect_client(allowed_domains: &[&str]) -> Result<Client, String
         .timeout(Duration::from_secs(REDIRECT_TIMEOUT_SECS))
         .redirect(redirect::Policy::custom(move |attempt| {
             let host = attempt.url().host_str().unwrap_or_default().to_ascii_lowercase();
-            if allowed.iter().any(|domain| {
+            let allowed_host = allowed.iter().any(|domain| {
                 host == domain.as_str() || host.ends_with(&format!(".{domain}"))
-            }) {
+            });
+            if attempt.url().scheme() == "https"
+                && attempt.previous().len() < 8
+                && allowed_host
+            {
                 attempt.follow()
             } else {
                 attempt.stop()
@@ -46,9 +50,11 @@ fn restricted_redirect_client(allowed_domains: &[&str]) -> Result<Client, String
 }
 
 async fn follow_allowed_redirects(
-    url: Url,
+    mut url: Url,
     allowed_domains: &[&str],
 ) -> Result<Url, String> {
+    url.set_scheme("https")
+        .map_err(|_| "No se pudo normalizar el enlace a HTTPS.".to_string())?;
     let client = restricted_redirect_client(allowed_domains)?;
     let response = client
         .get(url)
@@ -179,7 +185,9 @@ pub async fn resolve_embedded(
 ) -> Result<EmbeddedPlayback, String> {
     match platform {
         MediaPlatform::Facebook => {
-            let source = parse_share_url(raw_url)?;
+            let mut source = parse_share_url(raw_url)?;
+            source.set_scheme("https")
+                .map_err(|_| "No se pudo normalizar el enlace de Facebook a HTTPS.".to_string())?;
             let html = fetch_meta_oembed(platform, &source).await?;
             let id = format!("fb_{}", stable_hash(source.as_str()));
             Ok(EmbeddedPlayback {
@@ -211,6 +219,8 @@ pub async fn resolve_embedded(
         }
         MediaPlatform::TikTok => {
             let mut source = parse_share_url(raw_url)?;
+            source.set_scheme("https")
+                .map_err(|_| "No se pudo normalizar el enlace de TikTok a HTTPS.".to_string())?;
             let host = source.host_str().unwrap_or_default().to_ascii_lowercase();
             if !matches_domain(&host, "tiktok.com") {
                 return Err("El enlace no pertenece a TikTok.".to_string());
@@ -270,6 +280,13 @@ mod tests {
     fn extracts_tiktok_video_id_from_canonical_url() {
         let url = Url::parse("https://www.tiktok.com/@creator/video/1234567890123456789").unwrap();
         assert_eq!(tiktok_video_id(&url).as_deref(), Some("1234567890123456789"));
+    }
+
+    #[test]
+    fn share_url_parser_rejects_credentials_and_nonstandard_ports() {
+        assert!(parse_share_url("https://user:pass@www.tiktok.com/@x/video/123456789").is_err());
+        assert!(parse_share_url("https://www.tiktok.com:9443/@x/video/123456789").is_err());
+        assert!(parse_share_url("file:///tmp/video.mp4").is_err());
     }
 
     #[test]
