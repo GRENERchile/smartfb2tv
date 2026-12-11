@@ -159,6 +159,7 @@ enum OpenMediaResult {
         title: String,
         embed_html: Option<String>,
         embed_url: Option<String>,
+        diagnostic: Option<String>,
     },
 }
 
@@ -171,6 +172,7 @@ impl From<EmbeddedPlayback> for OpenMediaResult {
             title: embed.title,
             embed_html: embed.embed_html,
             embed_url: embed.embed_url,
+            diagnostic: embed.diagnostic,
         }
     }
 }
@@ -336,7 +338,10 @@ async fn open_media(
                 whisper_supported: direct.whisper_supported,
             }),
             Err(direct_error) => match adapters::resolve_embedded(platform, &url).await {
-                Ok(embed) => Ok(embed.into()),
+                Ok(mut embed) => {
+                    embed.diagnostic = Some(direct_error);
+                    Ok(embed.into())
+                }
                 Err(embed_error) => Err(format!(
                     "Facebook: falló la extracción directa: {direct_error} Fallback oficial: {embed_error}"
                 )),
