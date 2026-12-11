@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: smartfb2tv-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   rust-tests:
     runs-on: ubuntu-24.04
