@@ -6,10 +6,13 @@
 - Incorporación del icono institucional del televisor rojo con FB en recursos Android heredados y adaptativos.
 - Banner específico para el launcher de Android TV.
 - Correo oficial unificado en la interfaz principal y el control remoto móvil.
+- PIN de emparejamiento QR de seis dígitos, generado aleatoriamente y persistido entre reinicios.
+- Protección del endpoint de proyección entre instalaciones SFb2TV mediante el PIN del dispositivo destino.
 - Reconexión automática del control QR cuando se interrumpe el WebSocket.
 - Navegación D-pad ampliada a controles nativos y elementos dinámicos.
 - Recepción de enlaces compartidos en Android con espera de disponibilidad del WebView.
 - Construcción segura de la interfaz de enlaces compartidos, sin interpolar URL externas en controladores JavaScript inline.
+- Registro de pantallas SFb2TV con PIN; los dispositivos antiguos guardados deben registrarse nuevamente con el PIN que muestra su Control QR.
 - Proxy de vídeo con cabecera Referer del contenido original.
 
 ### Mejorado
