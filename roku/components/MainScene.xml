@@ -11,7 +11,7 @@
     <Label id="statusLbl" text="Listo para recibir videos desde SFb2TV (PC o Celular). Selecciona un reciente abajo o proyecta uno nuevo." translation="[100, 140]" width="1720" wrap="true" font="font:SmallSystemFont" color="0xAAAAAAFF" />
     <Label id="histHeader" text="Recientes reproducidos en este Roku:" translation="[100, 230]" font="font:MediumBoldSystemFont" color="0xE50914FF" />
     <LabelList id="histList" translation="[100, 300]" itemSize="[1700, 72]" numRows="8" color="0xFFFFFFFF" focusedColor="0xFFFFFFFF" focusBitmapUri="" />
-    <Label id="grenerFooter" text="GRENER® Ingeniería y Agronomía | Gestión de Recursos Estratégicos para las Nuevas Economías Rurales | contacto@gmail.com" translation="[100, 990]" width="1720" font="font:SmallestSystemFont" color="0x888888FF" />
+    <Label id="grenerFooter" text="GRENER® Ingeniería y Agronomía | Gestión de Recursos Estratégicos para las Nuevas Economías Rurales | contacto@grenerchile.com" translation="[100, 990]" width="1720" font="font:SmallestSystemFont" color="0x888888FF" />
     <Video id="videoPlayer" width="1920" height="1080" visible="false" />
   </children>
 </component>
