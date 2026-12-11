@@ -20,3 +20,8 @@ SmartFB2TV procesa enlaces de vídeo públicos de Facebook cuando la plataforma 
 La versión Android incluye recursos de launcher para Android móvil y Android TV, además de soporte de recepción de enlaces compartidos. La compilación incluye arquitecturas ARM de 64 y 32 bits. La compatibilidad efectiva con mandos y modelos antiguos debe confirmarse en el dispositivo de destino.
 
 Consulta [CHANGELOG.md](CHANGELOG.md) para los cambios y limitaciones de la versión 1.2.1.
+
+
+## Control local y emparejamiento
+
+El PIN de Control QR tiene seis dígitos y se conserva entre reinicios de la aplicación. Para registrar otra instalación SFb2TV en Pantallas conocidas, introduce su IP y el PIN que aparece en su pantalla Control QR. Los dispositivos SFb2TV que se guardaron en versiones anteriores deben registrarse nuevamente con ese PIN. Roku no requiere PIN.
