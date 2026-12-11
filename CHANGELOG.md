@@ -1,3 +1,28 @@
+## Sin publicar — rama de diagnóstico y reproducción multiplataforma
+
+### Añadido
+- Identificador común de Facebook, Instagram y TikTok; parseo de URL limitado a HTTP/HTTPS.
+- Diagnóstico del GET inicial de Facebook con URL saneada, URL final, Content-Type, Location y muestra limitada del cuerpo.
+- Adaptador Meta oEmbed para Facebook como fallback, conservando prioridad de extracción MP4 directa.
+- Adaptador Meta oEmbed para publicaciones/Reels públicos de Instagram, usando la respuesta HTML únicamente para inserción.
+- Adaptador TikTok con resolución limitada de enlaces cortos y Embed Player oficial.
+- Superficie iframe, gestión de resultados direct/embed y controles básicos TikTok mediante mensajes validados por origen.
+- Validación de compatibilidad antes de cast a Roku: el canal Roku mantiene su reproductor MP4 actual.
+- CI de pull request para tests Rust y sintaxis JavaScript; documentación de arquitectura/matriz de pruebas.
+- Estado remoto ampliado con platform/playback_mode opcionales y pruebas de compatibilidad con mensajes anteriores; controles móviles adaptados a las capacidades reales del embed.
+- Evento interno de diagnóstico stream-error para identificar HTTP del CDN por separado del GET inicial de Facebook.
+
+### Corregido
+- El mensaje de contacto del canal Roku utiliza contacto@grenerchile.com.
+- Los controles locales y remotos de reproducción diferencian el vídeo HTML5 de un reproductor integrado.
+
+### Alcance y validación
+- La rama no está fusionada en main y no genera una Release.
+- Los embeds están integrados en código, pero aún no se validan en hardware, Android 9/ARMv7 ni contra enlaces reales de las plataformas.
+- El flujo QR, PIN, WebSocket y los campos históricos fb_url se conservan por compatibilidad.
+- No se implementa inicio de sesión, lectura de cookies, extracción de URL privadas, DRM ni elusión de controles de acceso.
+- El diagnóstico no incluye cookies, tokens ni parámetros de URLs firmadas.
+
 # Registro de cambios
 
 ## v1.2.1

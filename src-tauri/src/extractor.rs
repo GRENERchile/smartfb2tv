@@ -42,6 +42,9 @@ fn normalize_facebook_url(raw: &str) -> Result<Url, String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Solo se admiten enlaces HTTP o HTTPS de Facebook.".into());
     }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("El enlace contiene credenciales no permitidas.".into());
+    }
 
     let host = url.host_str().unwrap_or_default();
     if !is_facebook_host(host) {
@@ -173,6 +176,40 @@ fn looks_like_login_wall(html: &str, final_url: &str) -> bool {
         || lower.contains("inicia sesión para continuar")
 }
 
+fn safe_url_label(url: &Url) -> String {
+    let mut safe = url.clone();
+    safe.set_query(None);
+    safe.set_fragment(None);
+    let _ = safe.set_username("");
+    let _ = safe.set_password(None);
+    safe.to_string()
+}
+
+fn diagnostic_body_preview(raw: &str) -> String {
+    let without_tags = Regex::new(r"(?is)<[^>]+>")
+        .unwrap()
+        .replace_all(raw, " ");
+    let without_secrets = Regex::new(
+        r#"(?i)(access_token|sessionid|fb_dtsg|lsd|cookie)\s*[:=]\s*[^&\s,;"']+"#,
+    )
+    .unwrap()
+    .replace_all(&without_tags, "$1=[redactado]");
+    let without_urls = Regex::new(r#"(?i)https?://[^\s"'<>]+"#)
+        .unwrap()
+        .replace_all(&without_secrets, "[URL omitida]");
+    let printable: String = without_urls
+        .chars()
+        .filter(|c| !c.is_control() || *c == ' ' || *c == '\n' || *c == '\t')
+        .collect();
+    let compact = printable.split_whitespace().take(48).collect::<Vec<_>>().join(" ");
+    let preview: String = compact.chars().take(240).collect();
+    if preview.is_empty() {
+        "cuerpo vacío o no legible".to_string()
+    } else {
+        preview
+    }
+}
+
 pub fn simple_hash(s: &str) -> String {
     let mut h: u64 = 14695981039346656037;
     for b in s.as_bytes() {
@@ -193,7 +230,11 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
 
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.url().host_str().map(is_facebook_host).unwrap_or(false) {
+            let allowed_host = attempt.url().host_str().map(is_facebook_host).unwrap_or(false);
+            if attempt.url().scheme() == "https"
+                && attempt.previous().len() < 8
+                && allowed_host
+            {
                 attempt.follow()
             } else {
                 attempt.stop()
@@ -204,15 +245,21 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
         .map_err(|e| format!("No se pudo iniciar el extractor: {e}"))?;
 
     let mut candidates = vec![initial_url.clone()];
-    if matches!(initial_url.host_str(), Some("facebook.com" | "www.facebook.com")) {
-        let mut mobile = initial_url.clone();
-        if mobile.set_host(Some("m.facebook.com")).is_ok() {
-            candidates.push(mobile);
+    let alternate_host = match initial_url.host_str() {
+        Some("facebook.com" | "www.facebook.com") => Some("m.facebook.com"),
+        Some("m.facebook.com") => Some("www.facebook.com"),
+        _ => None,
+    };
+    if let Some(host) = alternate_host {
+        let mut alternate = initial_url.clone();
+        if alternate.set_host(Some(host)).is_ok() {
+            candidates.push(alternate);
         }
     }
 
     let user_agent = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
     let mut last_error = "Facebook no entregó un flujo de vídeo público reconocible.".to_string();
+    let mut attempt_diagnostics: Vec<String> = Vec::new();
 
     for candidate in candidates {
         let response = client
@@ -227,24 +274,66 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
         let response = match response {
             Ok(r) => r,
             Err(e) => {
-                last_error = format!("Error de red al consultar Facebook: {e}");
+                let reason = if e.is_timeout() {
+                    "tiempo de espera agotado"
+                } else if e.is_connect() {
+                    "no se pudo establecer conexión"
+                } else {
+                    "fallo en la solicitud HTTP"
+                };
+                last_error = format!("Error de red al consultar Facebook: {reason}.");
+                attempt_diagnostics.push(format!("{}: {reason}", safe_url_label(&candidate)));
                 continue;
             }
         };
 
+        let mut response = response;
         let status = response.status();
-        let final_url = response.url().to_string();
+        let final_url = response.url().clone();
 
         if !status.is_success() {
-            last_error = match status.as_u16() {
-                401 | 403 => "Facebook restringió el acceso. El vídeo puede requerir sesión o permisos.".to_string(),
-                404 => "Facebook no encontró el contenido; comprueba que el enlace siga vigente.".to_string(),
-                429 => "Facebook limitó temporalmente las solicitudes. Inténtalo más tarde.".to_string(),
-                _ => format!("Facebook respondió con HTTP {}.", status.as_u16()),
+            let content_type = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("no indicado")
+                .to_string();
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(|value| {
+                    Url::parse(value)
+                        .map(|url| safe_url_label(&url))
+                        .unwrap_or_else(|_| "[destino relativo omitido]".to_string())
+                })
+                .unwrap_or_else(|| "no indicada".to_string());
+            let body_preview = match response.chunk().await {
+                Ok(Some(bytes)) => diagnostic_body_preview(&String::from_utf8_lossy(&bytes[..bytes.len().min(4096)])),
+                Ok(None) => "cuerpo vacío".to_string(),
+                Err(_) => "no se pudo leer el cuerpo de error".to_string(),
             };
+            let details = format!(
+                "Solicitud GET de página; solicitada={}, final={}, Content-Type={}, Location={}, respuesta={}",
+                safe_url_label(&candidate),
+                safe_url_label(&final_url),
+                content_type,
+                location,
+                body_preview
+            );
+
+            last_error = match status.as_u16() {
+                400 => format!("Facebook rechazó la solicitud inicial (HTTP 400). {details}"),
+                401 | 403 => format!("Facebook restringió el acceso; esto no demuestra por sí solo que el vídeo sea privado. {details}"),
+                404 => format!("Facebook no encontró el contenido; comprueba que el enlace siga vigente. {details}"),
+                429 => format!("Facebook limitó temporalmente las solicitudes. {details}"),
+                _ => format!("Facebook respondió con HTTP {}. {details}", status.as_u16()),
+            };
+            attempt_diagnostics.push(last_error.clone());
             continue;
         }
 
+        let final_url = final_url.to_string();
         let html = match response.text().await {
             Ok(body) => body,
             Err(e) => {
@@ -255,11 +344,13 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
 
         if looks_like_login_wall(&html, &final_url) {
             last_error = "Este contenido requiere iniciar sesión en Facebook. SmartFB2TV solo procesa enlaces públicos sin autenticación.".into();
+            attempt_diagnostics.push(format!("Página accesible con formulario o redirección de inicio de sesión: {}", safe_url_label(&Url::parse(&final_url).unwrap_or_else(|_| initial_url.clone()))));
             continue;
         }
 
         let Some(stream_url) = extract_stream_url(&html) else {
             last_error = "Facebook entregó la página, pero no expuso un flujo de vídeo público. Puede ser una publicación privada, una página de acceso restringido o un formato aún no compatible.".into();
+            attempt_diagnostics.push(format!("HTTP 200 sin URL multimedia reconocida: {}", safe_url_label(&Url::parse(&final_url).unwrap_or_else(|_| initial_url.clone()))));
             continue;
         };
 
@@ -302,7 +393,14 @@ pub async fn extract_facebook_video(fb_url: &str) -> Result<FbVideoInfo, String>
         });
     }
 
-    Err(last_error)
+    if attempt_diagnostics.is_empty() {
+        Err(last_error)
+    } else {
+        Err(format!(
+            "{last_error} Diagnóstico de intentos: {}",
+            attempt_diagnostics.join(" || ")
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -321,6 +419,7 @@ mod tests {
         assert!(normalize_facebook_url("http://127.0.0.1:9876/").is_err());
         assert!(normalize_facebook_url("https://example.com/video").is_err());
         assert!(normalize_facebook_url("file:///etc/passwd").is_err());
+        assert!(normalize_facebook_url("https://user:pass@facebook.com/watch/?v=123").is_err());
     }
 
     #[test]
@@ -334,5 +433,25 @@ mod tests {
     fn reads_meta_attributes_in_either_order() {
         let html = r#"<meta content="https://cdn.example/video.mp4" property="og:video">"#;
         assert_eq!(meta_content(html, "og:video").as_deref(), Some("https://cdn.example/video.mp4"));
+    }
+
+    #[test]
+    fn diagnostics_redact_url_query_and_credentials() {
+        let url = Url::parse("https://user:secret@www.facebook.com/watch/?v=123&token=private#part").unwrap();
+        let label = safe_url_label(&url);
+        assert_eq!(label, "https://www.facebook.com/watch/");
+        assert!(!label.contains("secret"));
+        assert!(!label.contains("token"));
+    }
+
+    #[test]
+    fn diagnostics_redact_secrets_and_external_urls_from_error_body() {
+        let preview = diagnostic_body_preview(
+            r#"<html>access_token=topsecret Please retry https://example.com/path?token=secret</html>"#,
+        );
+        assert!(preview.contains("access_token=[redactado]"));
+        assert!(!preview.contains("topsecret"));
+        assert!(!preview.contains("secret"));
+        assert!(preview.contains("[URL omitida]"));
     }
 }

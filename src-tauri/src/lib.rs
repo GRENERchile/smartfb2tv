@@ -1,4 +1,6 @@
+mod adapters;
 mod extractor;
+mod platform;
 mod subtitles;
 
 use axum::{
@@ -12,6 +14,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use adapters::{EmbeddedPlayback};
 use extractor::{extract_facebook_video, FbVideoInfo};
 use qrcode::{render::svg, QrCode};
 use serde::{Deserialize, Serialize};
@@ -107,6 +110,10 @@ struct NowPlaying {
     position: u64,
     duration: u64,
     paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    platform: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    playback_mode: Option<String>,
 }
 
 #[derive(Clone)]
@@ -137,6 +144,41 @@ struct OpenResult {
     local_vtt_url: String,
     has_native_subs: bool,
     whisper_supported: bool,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+enum OpenMediaResult {
+    Direct {
+        info: FbVideoInfo,
+        local_stream_url: String,
+        local_vtt_url: String,
+        has_native_subs: bool,
+        whisper_supported: bool,
+    },
+    Embedded {
+        platform: String,
+        id: String,
+        source_url: String,
+        title: String,
+        embed_html: Option<String>,
+        embed_url: Option<String>,
+        diagnostic: Option<String>,
+    },
+}
+
+impl From<EmbeddedPlayback> for OpenMediaResult {
+    fn from(embed: EmbeddedPlayback) -> Self {
+        Self::Embedded {
+            platform: embed.platform,
+            id: embed.id,
+            source_url: embed.source_url,
+            title: embed.title,
+            embed_html: embed.embed_html,
+            embed_url: embed.embed_url,
+            diagnostic: embed.diagnostic,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -228,6 +270,11 @@ fn vtt_to_srt(vtt: &str) -> String {
 }
 
 #[tauri::command]
+fn identify_media_platform(url: String) -> Result<String, String> {
+    Ok(platform::detect_media_platform(&url)?.as_str().to_string())
+}
+
+#[tauri::command]
 async fn open_facebook_video(
     fb_url: String,
     auto_subs: bool,
@@ -275,6 +322,44 @@ async fn open_facebook_video(
         has_native_subs,
         whisper_supported: cfg!(feature = "local-whisper"),
     })
+}
+
+#[tauri::command]
+async fn open_media(
+    url: String,
+    auto_subs: bool,
+    sub_lang: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<OpenMediaResult, String> {
+    let platform = platform::detect_media_platform(&url)?;
+    if platform == platform::MediaPlatform::Facebook {
+        return match open_facebook_video(url.clone(), auto_subs, sub_lang, state).await {
+            Ok(direct) => Ok(OpenMediaResult::Direct {
+                info: direct.info,
+                local_stream_url: direct.local_stream_url,
+                local_vtt_url: direct.local_vtt_url,
+                has_native_subs: direct.has_native_subs,
+                whisper_supported: direct.whisper_supported,
+            }),
+            Err(direct_error) => match adapters::resolve_embedded(platform, &url).await {
+                Ok(mut embed) => {
+                    embed.diagnostic = Some(direct_error);
+                    Ok(embed.into())
+                }
+                Err(embed_error) => Err(format!(
+                    "Facebook: falló la extracción directa: {direct_error} Fallback oficial: {embed_error}"
+                )),
+            },
+        };
+    }
+
+    Ok(adapters::resolve_embedded(platform, &url).await?.into())
+}
+
+#[tauri::command]
+async fn open_media_embed(url: String) -> Result<OpenMediaResult, String> {
+    let platform = platform::detect_media_platform(&url)?;
+    Ok(adapters::resolve_embedded(platform, &url).await?.into())
 }
 
 #[tauri::command]
@@ -660,6 +745,9 @@ async fn cast_to_roku(
     position: u64,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
+    if platform::detect_media_platform(&fb_url)? != platform::MediaPlatform::Facebook {
+        return Err("Roku solo admite enlaces Facebook que puedan resolverse a un flujo MP4 directo.".to_string());
+    }
     let ip = roku_ip.trim();
     let cached_url = { state.streams.lock().unwrap().get(&id).cloned() };
     let stream_url = match cached_url {
@@ -747,8 +835,35 @@ async fn proxy_stream(Path(id): Path<String>, headers: HeaderMap, State(state): 
         .header("Referer", referer);
     if let Some(r) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) { req = req.header(header::RANGE, r); }
 
-    let Ok(res) = req.send().await else { return (StatusCode::BAD_GATEWAY, "Error de red CDN").into_response(); };
-    let status = StatusCode::from_u16(res.status().as_u16()).unwrap_or(StatusCode::OK);
+    let res = match req.send().await {
+        Ok(response) => response,
+        Err(_) => {
+            let _ = state.app_handle.emit("stream-error", serde_json::json!({
+                "id": id,
+                "stage": "cdn",
+                "status": 502,
+                "category": "network",
+                "message": "No se pudo establecer conexión con el servidor multimedia."
+            }));
+            return (StatusCode::BAD_GATEWAY, "Error de red CDN").into_response();
+        }
+    };
+
+    let upstream_status = res.status();
+    if !upstream_status.is_success() {
+        let content_type = res.headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("no indicado");
+        let _ = state.app_handle.emit("stream-error", serde_json::json!({
+            "id": id,
+            "stage": "cdn",
+            "status": upstream_status.as_u16(),
+            "category": "http",
+            "content_type": content_type
+        }));
+    }
+    let status = StatusCode::from_u16(upstream_status.as_u16()).unwrap_or(StatusCode::OK);
     let mut out = HeaderMap::new();
     out.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
     for h in [header::CONTENT_TYPE, header::CONTENT_LENGTH, header::CONTENT_RANGE, header::ACCEPT_RANGES] {
@@ -879,7 +994,12 @@ async fn handle_ws(mut socket: WebSocket, state: AppState) {
                                     tauri::async_runtime::spawn(async move {
                                         *st.download_status.lock().unwrap() = "🟣 Enviando a Roku...".to_string();
                                         broadcast_sync(&st);
-                                        match extract_facebook_video(&fb_url).await {
+                                        let roku_source = match platform::detect_media_platform(&fb_url) {
+                                            Ok(platform::MediaPlatform::Facebook) => extract_facebook_video(&fb_url).await,
+                                            Ok(_) => Err("Roku solo admite enlaces Facebook con flujo MP4 directo.".to_string()),
+                                            Err(error) => Err(error),
+                                        };
+                                        match roku_source {
                                             Ok(info) => {
                                                 let mut sub_url = String::new();
                                                 if let Some(vtt) = &info.native_vtt {
@@ -1007,7 +1127,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            open_facebook_video, restart_subtitles, prefetch_facebook_video,
+            identify_media_platform, open_facebook_video, open_media, open_media_embed,
+            restart_subtitles, prefetch_facebook_video,
             download_video_to_pc, get_download_status, report_player_state,
             get_sub_status, stop_active_video, get_history, save_history_item,
             toggle_favorite, clear_history, get_queue, add_to_queue,
@@ -1019,4 +1140,41 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Error ejecutando SFb2TV");
+}
+
+#[cfg(test)]
+mod compatibility_tests {
+    use super::NowPlaying;
+
+    #[test]
+    fn now_playing_accepts_legacy_remote_payload_without_platform_fields() {
+        let legacy = r#"{
+            "fb_url": "https://www.facebook.com/watch/?v=123",
+            "title": "Prueba",
+            "position": 15,
+            "duration": 60,
+            "paused": false
+        }"#;
+        let state: NowPlaying = serde_json::from_str(legacy).unwrap();
+        assert_eq!(state.position, 15);
+        assert!(state.platform.is_none());
+        assert!(state.playback_mode.is_none());
+    }
+
+    #[test]
+    fn now_playing_roundtrips_platform_and_playback_mode() {
+        let state = NowPlaying {
+            fb_url: "https://www.tiktok.com/@creator/video/123456789".into(),
+            title: "Video".into(),
+            position: 10,
+            duration: 45,
+            paused: false,
+            platform: Some("tiktok".into()),
+            playback_mode: Some("embedded".into()),
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        let decoded: NowPlaying = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.platform.as_deref(), Some("tiktok"));
+        assert_eq!(decoded.playback_mode.as_deref(), Some("embedded"));
+    }
 }

@@ -54,7 +54,7 @@
         <h1>SFb2TV — Independiente en Linux</h1>
         <p class="subtitle">Sin cuentas · Historial, listas y subtítulos locales</p>
         <div class="search-bar">
-          <input id="fb-url" type="url" placeholder="Pega aquí un enlace de video o Reel de Facebook..." tabindex="0" />
+          <input id="fb-url" type="url" placeholder="Pega un enlace público de Facebook, Instagram o TikTok..." tabindex="0" />
           <button id="btn-play" class="primary" tabindex="0">▶ Ver ahora</button>
           <button id="btn-enqueue" tabindex="0">➕ A la cola</button>
         </div>
@@ -191,6 +191,9 @@
       <video id="video-el" controls autoplay playsinline crossorigin="anonymous">
         <track id="sub-track" kind="subtitles" srclang="es" label="Automáticos" default />
       </video>
+      <iframe id="embed-frame" class="hidden" title="Reproductor integrado"
+        allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+        referrerpolicy="strict-origin-when-cross-origin"></iframe>
     </div>
   </div>
 

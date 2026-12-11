@@ -60,7 +60,7 @@
     <section id="rtab-ctrl" class="rtab active">
       <div class="card-box">
         <div class="row">
-          <input id="fburl" type="url" placeholder="Pega enlace de Facebook o Reel..." style="flex:1;margin:0"/>
+          <input id="fburl" type="url" placeholder="Pega enlace de Facebook, Instagram o TikTok..." style="flex:1;margin:0"/>
           <button onclick="pasteUrl()" title="Pegar">📋</button>
           <button onclick="document.getElementById('fburl').value=''" title="Limpiar">🧹</button>
         </div>
@@ -79,15 +79,15 @@
           <span id="t-dur">00:00</span>
         </div>
         <div class="row">
-          <button onclick="sendCmd({action:'seek',delta:-10})">⏪ -10s</button>
+          <button id="btn-seek-back" onclick="sendCmd({action:'seek',delta:-10})">⏪ -10s</button>
           <button class="primary" onclick="sendCmd({action:'play_pause'})" id="btn-pp">⏯ Play/Pausa</button>
-          <button onclick="sendCmd({action:'seek',delta:10})">⏩ +10s</button>
+          <button id="btn-seek-forward" onclick="sendCmd({action:'seek',delta:10})">⏩ +10s</button>
           <button onclick="sendCmd({action:'next'})">⏭ Sig.</button>
         </div>
         <div class="row">
-          <button onclick="sendCmd({action:'rotate'})">↻ Rotar</button>
-          <button onclick="sendCmd({action:'mirror'})">⇄ Espejo</button>
-          <button onclick="sendCmd({action:'mode'})">📱 Modo</button>
+          <button id="btn-remote-rotate" onclick="sendCmd({action:'rotate'})">↻ Rotar</button>
+          <button id="btn-remote-mirror" onclick="sendCmd({action:'mirror'})">⇄ Espejo</button>
+          <button id="btn-remote-mode" onclick="sendCmd({action:'mode'})">📱 Modo</button>
           <select id="r-speed" onchange="sendCmd({action:'speed',speed:parseFloat(this.value)})">
             <option value="1">1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2.0x</option><option value="0.75">0.75x</option>
           </select>
@@ -97,8 +97,9 @@
             <option value="es">💬 Subs: Español</option><option value="en">💬 Subs: English</option><option value="auto">💬 Subs: Auto</option><option value="translate_en">💬 Traducir → EN</option><option value="off">💬 Subs: Off</option>
           </select>
           <button class="blue" onclick="shareCurrent()">🔗 Compartir</button>
-          <button class="green" onclick="downloadOnPc()">⬇ Guardar PC</button>
+          <button class="green" id="btn-download-pc-remote" onclick="downloadOnPc()">⬇ Guardar PC</button>
         </div>
+        <div id="remote-capability-msg" class="dl-msg" style="margin-top:8px"></div>
       </div>
 
       <!-- CONTROLES ROKU DIRECTOS -->
@@ -252,9 +253,25 @@
 
     function sendCmd(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 
+    function platformFromShareUrl(rawUrl) {
+      try {
+        const candidate = /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://' + rawUrl;
+        const host = new URL(candidate).hostname.toLowerCase();
+        const matches = (domain) => host === domain || host.endsWith('.' + domain);
+        if (matches('facebook.com') || matches('fb.com') || matches('fb.watch')) return 'facebook';
+        if (matches('instagram.com') || matches('instagr.am')) return 'instagram';
+        if (matches('tiktok.com')) return 'tiktok';
+      } catch {}
+      return null;
+    }
+
     function playOnTarget(fbUrl, pos = 0) {
       const rIp = activeRokuIp();
       if (rIp) {
+        if (platformFromShareUrl(fbUrl) !== 'facebook') {
+          alert('Roku, en la versión actual, sólo admite vídeos Facebook con flujo MP4 directo. Elige el receptor SmartFB2TV para Instagram o TikTok.');
+          return;
+        }
         sendCmd({ action: 'cast_roku', roku_ip: rIp, fb_url: fbUrl, position: pos });
       } else if (v('target-sel') === 'roku_manual') {
         alert('Escribe la IP de tu Roku primero.');
@@ -284,12 +301,13 @@
     function seekToVal(val) { sendCmd({ action: 'seek_to', time: parseInt(val, 10) || 0 }); }
     function downloadOnPc() {
       if (!stateData.now_playing || !stateData.now_playing.fb_url) return alert('Reproduce un video primero.');
+      if (stateData.now_playing.playback_mode === 'embedded') return alert('La descarga no está disponible para reproductores integrados de las plataformas.');
       sendCmd({ action: 'download_pc', fb_url: stateData.now_playing.fb_url });
     }
 
     async function shareLink(title, url) {
       if (!url) return;
-      if (navigator.share) { try { await navigator.share({ title: title || 'Video Facebook', text: title || '', url }); return; } catch {} }
+      if (navigator.share) { try { await navigator.share({ title: title || 'Contenido audiovisual', text: title || '', url }); return; } catch {} }
       window.open(`https://wa.me/?text=${encodeURIComponent((title || '') + '\n' + url)}`, '_blank');
     }
     function shareCurrent() { if (stateData.now_playing) shareLink(stateData.now_playing.title, stateData.now_playing.fb_url); }
@@ -357,6 +375,28 @@
         bar.max = Math.max(1, Math.floor(np.duration || 100));
         bar.value = Math.floor(np.position || 0);
         document.getElementById('btn-pp').innerText = np.paused ? '▶ Reanudar' : '⏸ Pausar';
+
+        const platform = np.platform || platformFromShareUrl(np.fb_url);
+        const embedded = np.playback_mode === 'embedded';
+        const remoteTransportSupported = !embedded || platform === 'tiktok';
+        bar.disabled = !remoteTransportSupported;
+        document.getElementById('btn-seek-back').disabled = !remoteTransportSupported;
+        document.getElementById('btn-seek-forward').disabled = !remoteTransportSupported;
+        document.getElementById('btn-pp').disabled = !remoteTransportSupported;
+
+        ['btn-remote-rotate', 'btn-remote-mirror', 'btn-remote-mode', 'r-speed', 'r-sublang', 'btn-download-pc-remote']
+          .forEach(id => { document.getElementById(id).disabled = embedded; });
+
+        const capability = document.getElementById('remote-capability-msg');
+        capability.innerText = embedded
+          ? (platform === 'tiktok'
+            ? 'TikTok integrado: Play/Pausa y búsqueda desde el teléfono. Subtítulos, velocidad, descarga y envío a Roku no están disponibles en este modo.'
+            : 'Reproductor integrado: utiliza sus controles en el televisor. El control remoto de pausa/búsqueda, subtítulos, velocidad y descarga no está disponible.')
+          : '';
+      } else {
+        ['seek-bar', 'btn-seek-back', 'btn-seek-forward', 'btn-pp', 'btn-remote-rotate', 'btn-remote-mirror', 'btn-remote-mode', 'r-speed', 'r-sublang', 'btn-download-pc-remote']
+          .forEach(id => { document.getElementById(id).disabled = true; });
+        document.getElementById('remote-capability-msg').innerText = '';
       }
       document.getElementById('dl-msg').innerText = stateData.download_status || '';
 
