@@ -31,3 +31,6 @@ jobs:
 
       - name: Ejecutar pruebas Rust
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Validar sintaxis JavaScript
+        run: node --check ui/app.js
