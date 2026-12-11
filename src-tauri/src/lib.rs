@@ -1,4 +1,5 @@
 mod extractor;
+mod platform;
 mod subtitles;
 
 use axum::{
@@ -225,6 +226,11 @@ fn vtt_to_srt(vtt: &str) -> String {
         }
     }
     out
+}
+
+#[tauri::command]
+fn identify_media_platform(url: String) -> Result<String, String> {
+    Ok(platform::detect_media_platform(&url)?.as_str().to_string())
 }
 
 #[tauri::command]
@@ -1007,7 +1013,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            open_facebook_video, restart_subtitles, prefetch_facebook_video,
+            identify_media_platform, open_facebook_video, restart_subtitles, prefetch_facebook_video,
             download_video_to_pc, get_download_status, report_player_state,
             get_sub_status, stop_active_video, get_history, save_history_item,
             toggle_favorite, clear_history, get_queue, add_to_queue,
