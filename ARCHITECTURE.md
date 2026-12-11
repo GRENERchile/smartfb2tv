@@ -54,6 +54,37 @@ Roku
 
 La solicitud de la página y la solicitud al CDN son etapas independientes y deben reportar errores independientes.
 
+### Solicitud HTTP que realiza el extractor Facebook
+
+El extractor no llama a un endpoint Graph ni a una API de vídeo de Facebook. Envía un GET a la URL compartida normalizada; en determinados hosts prueba además la variante móvil o www. El cliente actual usa:
+
+- User-Agent fijo: Chrome 124 sobre Android 13 Mobile, tanto en Linux como en Android.
+- Accept: HTML/XHTML/XML y comodín.
+- Accept-Language: es-CL, es y en.
+- Referer: https://www.facebook.com/.
+- Timeout de 20 segundos.
+- Redirecciones HTTPS limitadas a hosts Facebook y máximo ocho saltos.
+- No incorpora cookies, no comparte la sesión del navegador y no ejecuta JavaScript.
+
+Al recibir HTML busca claves internas del documento como browser_native_hd_url, playable_url_quality_hd, hd_src, browser_native_sd_url, playable_url, sd_src y video_url, además de og:video. Es extracción por inspección del HTML, no un endpoint estable ni una API pública de reproducción.
+
+### Solicitud del recurso multimedia
+
+El proxy local /stream/:id hace un segundo GET a la URL CDN encontrada. Repite el User-Agent fijo, usa como Referer la URL de Facebook resuelta y reenvía Range cuando el reproductor lo solicita. Devuelve los encabezados de tipo, longitud y rango al navegador. Por ello:
+
+- HTTP 400 del GET de página significa que Facebook rechazó la consulta de la publicación.
+- Un fallo HTTP posterior del CDN significa que la URL multimedia no puede recuperarse con el contexto usado por el proxy.
+- Un error HTMLMediaElement posterior puede ser carga, formato o decodificación; no demuestra cuál de los dos GET falló.
+
+### Diferencias entre destinos
+
+- Linux y Android ejecutan el mismo código Rust y Reqwest 0.12 con rustls-tls; el extractor usa el mismo User-Agent y los mismos encabezados en ambos destinos. Android no realiza esta solicitud desde el WebView.
+- La reproducción Linux/Android usa WebView y HTML5 video/iframe.
+- Roku no ejecuta este extractor como reproductor propio ni contiene WebView: recibe una URL MP4 preparada por la aplicación y la entrega al nodo Video de SceneGraph.
+- El cliente HTTP nativo de Roku no debe confundirse con el cliente Reqwest que extrae el recurso en SmartFB2TV.
+
+No hay todavía comparación binaria entre la DEB funcional del otro ordenador y el APK afectado. El HTTP 400 sólo podrá atribuirse a parámetros, cabeceras, respuesta de Facebook o diferencias del entorno tras reproducirlo con la misma URL en ambos clientes y capturar este diagnóstico.
+
 ## Contratos propuestos
 
 ### Plataforma
@@ -113,6 +144,7 @@ El diagnóstico técnico mínimo registrará plataforma, etapa, URL solicitada y
 - Linux y Android pueden compartir la interfaz web y el reproductor HTML5.
 - Roku conserva su ruta MP4 actual y valida que el origen sea Facebook antes de intentar extracción/cast. Instagram, TikTok y cualquier embed web se informan como no compatibles con el reproductor Roku actual.
 - Media3/ExoPlayer es una posible mejora Android posterior, no un sustituto del embed oficial ni una corrección para HTTP 400.
+- En tauri.conf.json Content Security Policy figura como null. La ampliación de iframes y scripts de terceros hace necesario definir una política CSP mínima y probarla en Linux/Android antes de endurecerla; no se ha modificado esta configuración en esta iteración.
 
 ## Referencias oficiales
 
