@@ -4,7 +4,7 @@
 
 Describe el diseño observado en `main` (v1.2.1) y el plan incremental para admitir enlaces de Facebook, Instagram y TikTok sin reemplazar la arquitectura funcional de recepción y control.
 
-Esta primera intervención incorpora diagnósticos HTTP más informativos para Facebook y un detector común de dominios/plataformas. **No declara todavía soporte de reproducción para Instagram o TikTok.**
+Esta rama incorpora diagnóstico HTTP de Facebook, identificación común de plataformas y una primera integración de reproductores oficiales para Facebook/Instagram (Meta oEmbed) y TikTok (Embed Player). **La integración está cableada, pero la reproducción real sigue pendiente de validación en Linux/Android TV. No es todavía una versión candidata de Release.**
 
 ## Arquitectura actual
 
@@ -32,23 +32,25 @@ Roku
 | Ruta | Función | Restricción observada |
 |---|---|---|
 | `src-tauri/src/lib.rs` | Estado, comandos Tauri, servidor Axum, QR/PIN, WebSocket, proxy, subtítulos, descargas y casting | Concentra varias responsabilidades; actualmente llama directamente al extractor Facebook |
-| `src-tauri/src/extractor.rs` | Normalización Facebook, GET de página, lectura de HTML/metadata y búsqueda de URL de vídeo | Depende de nombres/campos internos presentes en el HTML |
-| `src-tauri/src/platform.rs` | Detector de plataforma por host | Primera capa de reconocimiento; no resuelve redirecciones ni extrae contenido |
-| `ui/index.html`, `ui/app.js`, `ui/style.css` | Reproductor HTML5, interfaz, D-pad, cola, historial y controles | El flujo de reproducción invoca actualmente `open_facebook_video` |
-| `src-tauri/src/remote_ui.html` | Control remoto web servido al teléfono | Protocolo WebSocket existente debe mantenerse |
+| `src-tauri/src/extractor.rs` | Extracción directa Facebook y diagnóstico del GET inicial | Depende de nombres/campos internos del HTML de Facebook; la extracción no es contrato estable |
+| `src-tauri/src/platform.rs` | Parseo seguro de URL e identificación de Facebook, Instagram y TikTok | No resuelve redirecciones por sí solo; la resolución corta pertenece a adaptadores |
+| `src-tauri/src/adapters.rs` | Meta oEmbed para Facebook/Instagram y TikTok Embed Player; resolución limitada de URL cortas | No extrae URL CDN; oEmbed se conserva como HTML oficial de inserción |
+| `ui/index.html`, `ui/app.js`, `ui/style.css` | Reproductor HTML5 + iframe, D-pad, cola, historial y controles | TikTok ofrece control por postMessage; Instagram conserva sus controles integrados |
 | `patch_android.py` | Parches al Android generado: icono, banner, filtros de launcher y recepción de enlaces compartidos | El código Android se genera en el build y no se versiona en `src-tauri/gen` |
 | `roku/` | Receptor de URL y reproducción SceneGraph | El nodo Video actual consume MP4; no dispone de WebView |
 | `.github/workflows/release.yml` | Build y publicación de Linux, Android y Roku | Android sigue separado de la publicación base Linux/Roku |
 
 ## Flujo actual de reproducción Facebook
 
-1. Android recibe `ACTION_SEND` en `MainActivity.kt` y transfiere el texto a `window.onAndroidShared`.
-2. La interfaz invoca `open_facebook_video`.
-3. Rust llama a `extract_facebook_video`.
-4. El extractor consulta la página compartida mediante Reqwest.
-5. Busca campos como `browser_native_hd_url`, `playable_url`, `hd_src` y metadatos `og:video`.
-6. Si encuentra una URL, `lib.rs` la almacena y entrega una URL local `/stream/:id`.
-7. El proxy vuelve a solicitar el recurso al CDN; la interfaz lo reproduce mediante HTML5 `<video>`.
+1. Android recibe ACTION_SEND en MainActivity.kt y transfiere el texto a window.onAndroidShared.
+2. La interfaz llama a open_media sin cambiar el contrato histórico del receptor.
+3. Rust identifica el host mediante platform.rs.
+4. Facebook intenta primero extract_facebook_video; el extractor consulta la página y busca campos internos como browser_native_hd_url, playable_url, hd_src y og:video.
+5. Si obtiene una URL directa, se mantiene el proxy /stream/:id y HTML5 video.
+6. Si la extracción Facebook falla, adapters.rs consulta Meta oEmbed y entrega HTML oficial para un iframe.
+7. Instagram utiliza Meta oEmbed como HTML de inserción; no se extrae ni conserva la metadata o URL multimedia de la respuesta.
+8. TikTok obtiene el ID de vídeo y construye un iframe con el Embed Player oficial; los controles compatibles usan postMessage.
+9. La reproducción directa y la integrada comparten overlay e historial, pero no todas las capacidades (subtítulos, descarga, cast) están disponibles para embeds.
 
 La solicitud de la página y la solicitud al CDN son etapas independientes y deben reportar errores independientes.
 
@@ -56,11 +58,11 @@ La solicitud de la página y la solicitud al CDN son etapas independientes y deb
 
 ### Plataforma
 
-`MediaPlatform` identifica Facebook, Instagram o TikTok a partir de un host permitido. La identificación no implica que un enlace sea público, válido, reproducible o compatible con un dispositivo.
+`MediaPlatform` identifica Facebook, Instagram o TikTok a partir de un host permitido. parse_share_url rechaza esquemas distintos de HTTP/HTTPS, credenciales en URL y puertos no estándar. La identificación no implica que un enlace sea público, válido, reproducible o compatible con un dispositivo.
 
 ### Adaptador
 
-Cada adaptador tendrá responsabilidades explícitas:
+El módulo adapters.rs aplica estrategias separadas por variante de MediaPlatform; la siguiente refactorización puede extraer cada plataforma en un submódulo sin cambiar los contratos externos. Sus responsabilidades actuales son:
 
 - Reconocer y normalizar enlaces de su plataforma.
 - Resolver redirecciones únicamente dentro de dominios permitidos.
@@ -70,7 +72,7 @@ Cada adaptador tendrá responsabilidades explícitas:
 
 ### Fuente de reproducción
 
-El gestor común deberá aceptar resultados equivalentes a:
+El comando open_media ya devuelve resultados etiquetados (mode=direct o mode=embedded). El contrato de evolución contempla también Unsupported y errores tipados; actualmente los casos no disponibles se devuelven como errores de comando. Los resultados existentes son:
 
 - **Direct:** URL multimedia, MIME, referer y encabezados de reproducción permitidos.
 - **Embedded:** reproductor oficial embebido y capacidades documentadas de control.
@@ -107,9 +109,9 @@ El diagnóstico técnico mínimo registrará plataforma, etapa, URL solicitada y
 ## Compatibilidad y conservación
 
 - Mantener sin cambios el PIN QR, `get_remote_pairing`, `/ws`, `/cast`, `window.onAndroidShared` y los mensajes de control actuales.
-- Mantener inicialmente los campos serializados históricos `fb_url` para no romper archivos JSON ni clientes remotos v1.2.1. La migración a un nombre neutral se realizará con lectura compatible y pruebas de datos existentes.
+- Se conservan los campos serializados históricos fb_url y el nombre de evento/comando de recepción para no romper archivos JSON ni clientes remotos v1.2.1. La URL de cualquier plataforma viaja temporalmente por esos campos por compatibilidad.
 - Linux y Android pueden compartir la interfaz web y el reproductor HTML5.
-- Roku conserva su ruta MP4 actual. Los formatos que necesiten un reproductor embebido no deben anunciarse como compatibles con Roku hasta disponer de una solución específica.
+- Roku conserva su ruta MP4 actual y valida que el origen sea Facebook antes de intentar extracción/cast. Instagram, TikTok y cualquier embed web se informan como no compatibles con el reproductor Roku actual.
 - Media3/ExoPlayer es una posible mejora Android posterior, no un sustituto del embed oficial ni una corrección para HTTP 400.
 
 ## Referencias oficiales
