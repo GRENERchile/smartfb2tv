@@ -252,9 +252,25 @@
 
     function sendCmd(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 
+    function platformFromShareUrl(rawUrl) {
+      try {
+        const candidate = /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://' + rawUrl;
+        const host = new URL(candidate).hostname.toLowerCase();
+        const matches = (domain) => host === domain || host.endsWith('.' + domain);
+        if (matches('facebook.com') || matches('fb.com') || matches('fb.watch')) return 'facebook';
+        if (matches('instagram.com') || matches('instagr.am')) return 'instagram';
+        if (matches('tiktok.com')) return 'tiktok';
+      } catch {}
+      return null;
+    }
+
     function playOnTarget(fbUrl, pos = 0) {
       const rIp = activeRokuIp();
       if (rIp) {
+        if (platformFromShareUrl(fbUrl) !== 'facebook') {
+          alert('Roku, en la versión actual, sólo admite vídeos Facebook con flujo MP4 directo. Elige el receptor SmartFB2TV para Instagram o TikTok.');
+          return;
+        }
         sendCmd({ action: 'cast_roku', roku_ip: rIp, fb_url: fbUrl, position: pos });
       } else if (v('target-sel') === 'roku_manual') {
         alert('Escribe la IP de tu Roku primero.');
