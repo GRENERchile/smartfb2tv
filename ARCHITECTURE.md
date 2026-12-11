@@ -142,6 +142,7 @@ El diagnóstico técnico mínimo registrará plataforma, etapa, URL solicitada y
 
 - Mantener sin cambios el PIN QR, `get_remote_pairing`, `/ws`, `/cast`, `window.onAndroidShared` y los mensajes de control actuales.
 - Se conservan los campos serializados históricos fb_url y el nombre de evento/comando de recepción para no romper archivos JSON ni clientes remotos v1.2.1. La URL de cualquier plataforma viaja temporalmente por esos campos por compatibilidad.
+- NowPlaying incorpora platform y playback_mode opcionales con serde(default). Los clientes antiguos pueden omitirlos; el control remoto nuevo deshabilita las acciones que el embed actual no puede exponer.
 - Linux y Android pueden compartir la interfaz web y el reproductor HTML5.
 - Roku conserva su ruta MP4 actual y valida que el origen sea Facebook antes de intentar extracción/cast. Instagram, TikTok y cualquier embed web se informan como no compatibles con el reproductor Roku actual.
 - Media3/ExoPlayer es una posible mejora Android posterior, no un sustituto del embed oficial ni una corrección para HTTP 400.
