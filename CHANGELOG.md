@@ -9,6 +9,8 @@
 - Superficie iframe, gestión de resultados direct/embed y controles básicos TikTok mediante mensajes validados por origen.
 - Validación de compatibilidad antes de cast a Roku: el canal Roku mantiene su reproductor MP4 actual.
 - CI de pull request para tests Rust y sintaxis JavaScript; documentación de arquitectura/matriz de pruebas.
+- Estado remoto ampliado con platform/playback_mode opcionales y pruebas de compatibilidad con mensajes anteriores; controles móviles adaptados a las capacidades reales del embed.
+- Evento interno de diagnóstico stream-error para identificar HTTP del CDN por separado del GET inicial de Facebook.
 
 ### Corregido
 - El mensaje de contacto del canal Roku utiliza contacto@grenerchile.com.
