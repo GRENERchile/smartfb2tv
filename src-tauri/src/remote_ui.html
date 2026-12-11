@@ -60,7 +60,7 @@
     <section id="rtab-ctrl" class="rtab active">
       <div class="card-box">
         <div class="row">
-          <input id="fburl" type="url" placeholder="Pega enlace de Facebook o Reel..." style="flex:1;margin:0"/>
+          <input id="fburl" type="url" placeholder="Pega enlace de Facebook, Instagram o TikTok..." style="flex:1;margin:0"/>
           <button onclick="pasteUrl()" title="Pegar">📋</button>
           <button onclick="document.getElementById('fburl').value=''" title="Limpiar">🧹</button>
         </div>
@@ -289,7 +289,7 @@
 
     async function shareLink(title, url) {
       if (!url) return;
-      if (navigator.share) { try { await navigator.share({ title: title || 'Video Facebook', text: title || '', url }); return; } catch {} }
+      if (navigator.share) { try { await navigator.share({ title: title || 'Contenido audiovisual', text: title || '', url }); return; } catch {} }
       window.open(`https://wa.me/?text=${encodeURIComponent((title || '') + '\n' + url)}`, '_blank');
     }
     function shareCurrent() { if (stateData.now_playing) shareLink(stateData.now_playing.title, stateData.now_playing.fb_url); }
