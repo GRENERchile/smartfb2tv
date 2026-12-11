@@ -1,4 +1,4 @@
-# SFb2TV (`smartfb2tv`)
+# SFb2TV (`smartfb2tv`) · versión 1.2.1
 
 Reproductor y centro de proyección independiente para videos y Reels de Facebook en **Linux (Ubuntu/Debian/Fedora/Arch)**, **Android TV / Móvil** y **Roku TV**, escrito en **Rust (Tauri 2)** y **BrightScript**.
 
