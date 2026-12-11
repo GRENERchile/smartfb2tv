@@ -10,6 +10,7 @@ let subPollTimer = null;
 let dlPollTimer = null;
 let hideBarTimer = null;
 let prefetchedNext = false;
+let embeddedPlaying = false;
 let appSettings = {
   auto_subs: true, cache_dir: '', sub_lang: 'es', whisper_model: 'base',
   download_dir: '', download_mode: 'mp4_vtt', sub_size: 'medium', saved_devices: []
@@ -39,7 +40,7 @@ function setSubtitleSrc(url) {
 function applyTransform() {
   const v = document.getElementById('video-el');
   const stage = document.getElementById('video-stage');
-  if (!currentVideo) return;
+  if (!currentVideo || currentVideo.playback_mode === 'embedded') return;
   v.classList.remove('mode-reel', 'mode-cinema');
   if (currentVideo.display_mode === 'reel') v.classList.add('mode-reel');
   if (currentVideo.display_mode === 'cinema') v.classList.add('mode-cinema');
@@ -64,12 +65,135 @@ function wakePlayerBar() {
   bar.classList.remove('autohide');
   clearTimeout(hideBarTimer);
   const v = document.getElementById('video-el');
-  if (!document.getElementById('player-overlay').classList.contains('hidden') && !v.paused) {
+  if (!document.getElementById('player-overlay').classList.contains('hidden') && (currentVideo?.playback_mode === 'embedded' || !v.paused)) {
     hideBarTimer = setTimeout(() => {
       if (!document.activeElement || !bar.contains(document.activeElement)) {
         bar.classList.add('autohide');
       }
     }, 3000);
+  }
+}
+
+function clearEmbeddedPlayer() {
+  const frame = document.getElementById('embed-frame');
+  frame.removeAttribute('src');
+  frame.srcdoc = '';
+  frame.dataset.origin = '';
+  frame.classList.add('hidden');
+  document.getElementById('video-el').classList.remove('hidden');
+}
+
+function setMediaControlsForPlayback(mode, platform) {
+  const embedded = mode === 'embedded';
+  ['speed-sel', 'btn-mode', 'btn-rotate', 'btn-mirror', 'sub-lang', 'btn-download-pc'].forEach((id) => {
+    document.getElementById(id).disabled = embedded;
+  });
+  document.getElementById('btn-cast').disabled = embedded && platform !== 'facebook';
+}
+
+function showEmbeddedPlayer(media) {
+  const videoEl = document.getElementById('video-el');
+  const frame = document.getElementById('embed-frame');
+  videoEl.pause();
+  videoEl.removeAttribute('src');
+  videoEl.load();
+  videoEl.classList.add('hidden');
+  frame.classList.remove('hidden');
+  frame.title = media.title || 'Reproductor integrado';
+  frame.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
+  frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  embeddedPlaying = false;
+
+  if (media.platform === 'tiktok' && media.embed_url) {
+    frame.removeAttribute('sandbox');
+    frame.srcdoc = '';
+    frame.src = media.embed_url;
+    try { frame.dataset.origin = new URL(media.embed_url).origin; }
+    catch { frame.dataset.origin = 'https://www.tiktok.com'; }
+  } else {
+    frame.removeAttribute('src');
+    frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation');
+    const markup = String(media.embed_html || '');
+    const instagramBootstrap = media.platform === 'instagram'
+      ? '<script async src="https://www.instagram.com/embed.js" onload="try{window.instgrm&&window.instgrm.Embeds.process()}catch(e){}"></script>'
+      : '';
+    const page = '<!doctype html><html><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">' +
+      '<style>html,body{margin:0;min-height:100%;width:100%;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font-family:Arial,sans-serif}body{overflow:auto}iframe{max-width:100%;border:0}</style>' +
+      '</head><body>' + markup + instagramBootstrap + '</body></html>';
+    frame.srcdoc = page;
+    frame.dataset.origin = '';
+  }
+
+  document.getElementById('player-title').textContent = media.title || 'Reproducción integrada';
+  document.getElementById('sub-badge').textContent = media.platform.toUpperCase() + ' · reproductor oficial';
+  document.getElementById('dl-badge').textContent = '';
+  setMediaControlsForPlayback('embedded', media.platform);
+  wakePlayerBar();
+}
+
+function sendTikTokCommand(type, value) {
+  if (!currentVideo || currentVideo.playback_mode !== 'embedded' || currentVideo.platform !== 'tiktok') return false;
+  const frame = document.getElementById('embed-frame');
+  if (!frame.contentWindow || !frame.dataset.origin) return false;
+  const message = { type: type, 'x-tiktok-player': true };
+  if (typeof value === 'number') message.value = value;
+  frame.contentWindow.postMessage(message, frame.dataset.origin);
+  return true;
+}
+
+window.addEventListener('message', (event) => {
+  const frame = document.getElementById('embed-frame');
+  if (!currentVideo || currentVideo.playback_mode !== 'embedded' || currentVideo.platform !== 'tiktok') return;
+  if (event.source !== frame.contentWindow || event.origin !== frame.dataset.origin) return;
+
+  let message = event.data;
+  if (typeof message === 'string') {
+    try { message = JSON.parse(message); } catch { return; }
+  }
+  if (!message || message['x-tiktok-player'] !== true) return;
+  const value = message.value;
+
+  if (message.type === 'onPlayerReady') {
+    document.getElementById('sub-badge').textContent = 'TikTok · conectado';
+  } else if (message.type === 'onStateChange') {
+    const state = Number(value);
+    embeddedPlaying = state === 1;
+    if (state === 0) playNextInQueue();
+    wakePlayerBar();
+  } else if (message.type === 'onCurrentTime' && value && typeof value === 'object') {
+    currentVideo.position = Math.max(0, Math.floor(Number(value.currentTime) || 0));
+    currentVideo.duration = Math.max(0, Math.floor(Number(value.duration) || 0));
+  } else if (message.type === 'onPlayerError') {
+    const code = value && typeof value === 'object' ? value.errorCode : value;
+    const kind = value && typeof value === 'object' ? value.errorType : '';
+    document.getElementById('player-title').textContent = 'TikTok: error ' + code + (kind ? ' (' + kind + ')' : '');
+  }
+});
+
+async function fallbackToOfficialEmbed() {
+  if (!currentVideo || currentVideo.platform !== 'facebook' || currentVideo.playback_mode !== 'direct' || currentVideo.embed_fallback_attempted) {
+    return false;
+  }
+  const previous = { ...currentVideo };
+  currentVideo.embed_fallback_attempted = true;
+  try {
+    const media = await invoke('open_media_embed', { url: previous.fb_url });
+    if (!media || media.mode !== 'embedded') return false;
+    clearInterval(saveTimer);
+    clearInterval(subPollTimer);
+    currentVideo = { ...previous, playback_mode: 'embedded', platform: media.platform };
+    setSubtitleSrc(null);
+    showEmbeddedPlayer(media);
+    await invoke('save_history_item', { item: currentVideo });
+    await invoke('report_player_state', {
+      now: { fb_url: currentVideo.fb_url, title: currentVideo.title, position: currentVideo.position || 0, duration: currentVideo.duration || 0, paused: false }
+    });
+    refreshLists();
+    return true;
+  } catch (error) {
+    document.getElementById('dl-badge').textContent = 'Fallback oficial no disponible';
+    return false;
   }
 }
 
@@ -210,7 +334,7 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
   clearInterval(subPollTimer);
   prefetchedNext = false;
   overlay.classList.remove('hidden');
-  document.getElementById('player-title').textContent = 'Extrayendo video de Facebook...';
+  document.getElementById('player-title').textContent = 'Identificando plataforma y preparando reproducción...';
   document.getElementById('dl-badge').textContent = '';
   badge.textContent = '';
   wakePlayerBar();
@@ -218,15 +342,61 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
   try {
     const selLang = appSettings.auto_subs ? (appSettings.sub_lang || 'es') : 'off';
     document.getElementById('sub-lang').value = selLang;
+    const res = await invoke('open_media', { url: fbUrl, autoSubs: appSettings.auto_subs, subLang: selLang });
+
+    if (res.mode === 'embedded') {
+      currentVideo = {
+        id: res.id,
+        fb_url: res.source_url || fbUrl,
+        title: res.title || 'Contenido audiovisual',
+        uploader: '',
+        thumbnail: '',
+        position: 0,
+        duration: 0,
+        favorite: existing ? existing.favorite : false,
+        display_mode: 'normal',
+        rotation: 0,
+        mirror: false,
+        updated_at: Date.now(),
+        playback_mode: 'embedded',
+        platform: res.platform
+      };
+      setSubtitleSrc(null);
+      showEmbeddedPlayer(res);
+      await invoke('save_history_item', { item: currentVideo });
+      await invoke('report_player_state', {
+        now: { fb_url: currentVideo.fb_url, title: currentVideo.title, position: 0, duration: 0, paused: false }
+      });
+      saveTimer = setInterval(async () => {
+        if (!currentVideo || currentVideo.playback_mode !== 'embedded') return;
+        await invoke('report_player_state', {
+          now: {
+            fb_url: currentVideo.fb_url,
+            title: currentVideo.title,
+            position: currentVideo.position || 0,
+            duration: currentVideo.duration || 0,
+            paused: !embeddedPlaying
+          }
+        });
+        await invoke('save_history_item', { item: currentVideo });
+      }, 5000);
+      refreshLists();
+      return;
+    }
+
+    if (res.mode !== 'direct') throw new Error('El gestor de reproducción devolvió un resultado desconocido.');
+
+    clearEmbeddedPlayer();
+    setMediaControlsForPlayback('direct', 'facebook');
     document.getElementById('speed-sel').value = '1';
     videoEl.playbackRate = 1;
 
-    const res = await invoke('open_facebook_video', { fbUrl, autoSubs: appSettings.auto_subs, subLang: selLang });
     currentVideo = {
       id: res.info.id, fb_url: res.info.fb_url, title: res.info.title, uploader: res.info.uploader,
       thumbnail: res.info.thumbnail, position: startPos, duration: existing ? (existing.duration || 0) : 0,
       favorite: existing ? existing.favorite : false, display_mode: existing ? (existing.display_mode || 'normal') : 'normal',
-      rotation: existing ? (existing.rotation || 0) : 0, mirror: existing ? !!existing.mirror : false, updated_at: Date.now()
+      rotation: existing ? (existing.rotation || 0) : 0, mirror: existing ? !!existing.mirror : false,
+      updated_at: Date.now(), playback_mode: 'direct', platform: 'facebook', embed_fallback_attempted: false
     };
 
     applyTransform();
@@ -234,7 +404,7 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
     setSubtitleSrc(null);
     videoEl.src = res.local_stream_url;
     videoEl.addEventListener('loadedmetadata', () => {
-      if (currentVideo) currentVideo.duration = Math.floor(videoEl.duration || 0);
+      if (currentVideo && currentVideo.playback_mode === 'direct') currentVideo.duration = Math.floor(videoEl.duration || 0);
       if (startPos > 2) videoEl.currentTime = startPos;
     }, { once: true });
 
@@ -246,7 +416,7 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
     else badge.textContent = 'Sin subtítulos';
 
     saveTimer = setInterval(async () => {
-      if (!currentVideo) return;
+      if (!currentVideo || currentVideo.playback_mode !== 'direct') return;
       const pos = Math.floor(videoEl.currentTime || 0);
       const dur = Math.floor(videoEl.duration || currentVideo.duration || 0);
       currentVideo.position = pos;
@@ -258,7 +428,7 @@ window.playFacebookUrl = async function(fbUrl, startPos = 0, existing = null) {
         currentVideo.updated_at = Date.now();
         await invoke('save_history_item', { item: currentVideo });
       }
-      if (!prefetchedNext && dur > 20 && (dur - pos) < 15) {
+      if (!prefetchedNext && dur > 20 && (dur - pos) < 15 && currentVideo.platform === 'facebook') {
         prefetchedNext = true;
         if (cachedQueue.length > 0) invoke('prefetch_facebook_video', { fbUrl: cachedQueue[0].fb_url });
       }
@@ -277,8 +447,10 @@ async function playNextInQueue() {
 function closePlayer() {
   const videoEl = document.getElementById('video-el');
   if (currentVideo) {
-    currentVideo.position = Math.floor(videoEl.currentTime || 0);
-    currentVideo.duration = Math.floor(videoEl.duration || currentVideo.duration || 0);
+    if (currentVideo.playback_mode !== 'embedded') {
+      currentVideo.position = Math.floor(videoEl.currentTime || 0);
+      currentVideo.duration = Math.floor(videoEl.duration || currentVideo.duration || 0);
+    }
     invoke('save_history_item', { item: currentVideo }).then(refreshLists);
   }
   clearInterval(saveTimer);
@@ -288,6 +460,8 @@ function closePlayer() {
   videoEl.pause();
   videoEl.removeAttribute('src');
   videoEl.load();
+  clearEmbeddedPlayer();
+  setMediaControlsForPlayback('direct', 'facebook');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   document.getElementById('player-overlay').classList.add('hidden');
 }
@@ -373,9 +547,14 @@ function openCastModal() {
 }
 window.castSaved = (i) => { const d = appSettings.saved_devices[i]; if (d) castDirectly(d.ip, d.kind || 'sfb2tv', d.pin || ''); };
 window.castDirectly = async (ip, kind = 'sfb2tv', targetPin = '') => {
-  const pos = Math.floor(document.getElementById('video-el').currentTime || 0);
+  const pos = currentVideo && currentVideo.playback_mode === 'embedded'
+    ? (currentVideo.position || 0)
+    : Math.floor(document.getElementById('video-el').currentTime || 0);
   try {
     if (kind === 'roku') {
+      if (currentVideo && currentVideo.platform !== 'facebook') {
+        throw new Error('El reproductor Roku actual solo admite la ruta MP4 directa de Facebook.');
+      }
       await invoke('cast_to_roku', { rokuIp: ip, id: currentVideo.id, fbUrl: currentVideo.fb_url, title: currentVideo.title, position: pos });
       document.getElementById('video-el').pause();
       document.getElementById('cast-msg').textContent = '🟣 ¡Enviado a Roku (' + ip + ')!';
@@ -502,7 +681,8 @@ document.getElementById('btn-save-settings').onclick = async () => {
 document.getElementById('btn-clear-cache').onclick = async () => { await invoke('clear_temp_cache'); alert('Caché limpiada.'); };
 
 document.getElementById('video-el').addEventListener('ended', playNextInQueue);
-document.getElementById('video-el').addEventListener('error', () => {
+document.getElementById('video-el').addEventListener('error', async () => {
+  if (await fallbackToOfficialEmbed()) return;
   const err = document.getElementById('video-el').error;
   document.getElementById('player-title').textContent = 'Error de reproducción (código ' + (err ? err.code : '?') + ')';
 });
@@ -651,10 +831,30 @@ document.addEventListener('keydown', (e) => {
     const v = document.getElementById('video-el');
     wakePlayerBar();
     if (c.action === 'play_now' && c.fb_url) playFacebookUrl(c.fb_url, c.position || 0);
-    else if (c.action === 'play_pause') v.paused ? v.play() : v.pause();
-    else if (c.action === 'seek') v.currentTime = Math.max(0, (v.currentTime || 0) + (c.delta || 0));
-    else if (c.action === 'seek_to') v.currentTime = Math.max(0, c.time || 0);
-    else if (c.action === 'speed') { v.playbackRate = c.speed || 1; document.getElementById('speed-sel').value = String(v.playbackRate); }
+    else if (c.action === 'play_pause') {
+      if (currentVideo && currentVideo.playback_mode === 'embedded' && currentVideo.platform === 'tiktok') {
+        sendTikTokCommand(embeddedPlaying ? 'pause' : 'play');
+      } else if (currentVideo && currentVideo.playback_mode === 'embedded') {
+        document.getElementById('sub-badge').textContent = 'Usa los controles del reproductor de Instagram';
+      } else {
+        v.paused ? v.play() : v.pause();
+      }
+    }
+    else if (c.action === 'seek') {
+      if (currentVideo && currentVideo.playback_mode === 'embedded' && currentVideo.platform === 'tiktok') {
+        sendTikTokCommand('seekTo', Math.max(0, (currentVideo.position || 0) + (c.delta || 0)));
+      } else if (!currentVideo || currentVideo.playback_mode !== 'embedded') {
+        v.currentTime = Math.max(0, (v.currentTime || 0) + (c.delta || 0));
+      }
+    }
+    else if (c.action === 'seek_to') {
+      if (currentVideo && currentVideo.playback_mode === 'embedded' && currentVideo.platform === 'tiktok') sendTikTokCommand('seekTo', Math.max(0, c.time || 0));
+      else if (!currentVideo || currentVideo.playback_mode !== 'embedded') v.currentTime = Math.max(0, c.time || 0);
+    }
+    else if (c.action === 'speed' && (!currentVideo || currentVideo.playback_mode !== 'embedded')) {
+      v.playbackRate = c.speed || 1;
+      document.getElementById('speed-sel').value = String(v.playbackRate);
+    }
     else if (c.action === 'sub_lang' && c.lang) {
       const sel = document.getElementById('sub-lang');
       sel.value = c.lang;
