@@ -501,12 +501,60 @@ document.getElementById('video-el').addEventListener('pause', wakePlayerBar);
 document.getElementById('video-el').addEventListener('play', wakePlayerBar);
 window.addEventListener('resize', applyTransform);
 
+function moveDirectionalFocus(direction, scopeSelector) {
+  const selector = [
+    `${scopeSelector} button`,
+    `${scopeSelector} input`,
+    `${scopeSelector} select`,
+    `${scopeSelector} textarea`,
+    `${scopeSelector} a[href]`,
+    `${scopeSelector} [tabindex]`
+  ].join(', ');
+  const focusables = Array.from(document.querySelectorAll(selector))
+    .filter(el => el.tabIndex >= 0 && !el.disabled && el.offsetParent !== null);
+  const current = document.activeElement;
+
+  if (!current || !focusables.includes(current)) {
+    if (focusables[0]) focusables[0].focus();
+    return;
+  }
+
+  const r0 = current.getBoundingClientRect();
+  const cx0 = r0.left + r0.width / 2;
+  const cy0 = r0.top + r0.height / 2;
+  let best = null;
+  let bestScore = Infinity;
+
+  for (const el of focusables) {
+    if (el === current) continue;
+    const r = el.getBoundingClientRect();
+    const dx = r.left + r.width / 2 - cx0;
+    const dy = r.top + r.height / 2 - cy0;
+    const inDirection =
+      (direction === 'ArrowRight' && dx > 10) ||
+      (direction === 'ArrowLeft' && dx < -10) ||
+      (direction === 'ArrowDown' && dy > 10) ||
+      (direction === 'ArrowUp' && dy < -10);
+    if (!inDirection) continue;
+
+    const score = (direction === 'ArrowLeft' || direction === 'ArrowRight')
+      ? Math.abs(dx) + Math.abs(dy) * 2.5
+      : Math.abs(dy) + Math.abs(dx) * 2.5;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+
+  if (best) best.focus();
+}
+
 document.addEventListener('keydown', (e) => {
-  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  const active = document.activeElement;
+  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName);
   const modalOpen = !document.getElementById('modal-overlay').classList.contains('hidden');
   const playerOpen = !document.getElementById('player-overlay').classList.contains('hidden');
+  const directions = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  const activateKeys = ['Enter', 'NumpadEnter', 'Select', 'DPAD_CENTER'];
 
-  if (e.key === 'Escape' || e.key === 'GoBack') {
+  if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
     if (modalOpen) document.getElementById('modal-overlay').classList.add('hidden');
     else if (playerOpen) closePlayer();
     return;
@@ -514,16 +562,41 @@ document.addEventListener('keydown', (e) => {
 
   if (playerOpen && !modalOpen && !inInput) {
     wakePlayerBar();
-    const v = document.getElementById('video-el');
-    if (e.key === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); v.currentTime = Math.max(0, v.currentTime - 5); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); v.currentTime = v.currentTime + 5; }
-    else if (e.key.toLowerCase() === 'f') {
+    const video = document.getElementById('video-el');
+    const focusInBar = document.getElementById('player-bar').contains(active);
+
+    if (directions.includes(e.key)) {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || focusInBar) {
+        e.preventDefault();
+        moveDirectionalFocus(e.key, '#player-bar');
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        video.currentTime = Math.max(0, video.currentTime - 5);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        video.currentTime += 5;
+      }
+      return;
+    }
+
+    if (activateKeys.includes(e.key) && active?.matches('button,[tabindex="0"]')) {
+      e.preventDefault();
+      active.click();
+      return;
+    }
+
+    if (e.key === ' ' || e.key === 'MediaPlayPause') {
+      e.preventDefault();
+      video.paused ? video.play() : video.pause();
+    } else if (e.key === 'MediaPlay') {
+      video.play();
+    } else if (e.key === 'MediaPause') {
+      video.pause();
+    } else if (e.key.toLowerCase() === 'f') {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       else document.documentElement.requestFullscreen().catch(() => {});
-    }
-    else if (e.key.toLowerCase() === 'r') cycleRotate();
-    else if (e.key.toLowerCase() === 'm') v.muted = !v.muted;
+    } else if (e.key.toLowerCase() === 'r') cycleRotate();
+    else if (e.key.toLowerCase() === 'm') video.muted = !video.muted;
     else if (e.key.toLowerCase() === 's') {
       const sel = document.getElementById('sub-lang');
       sel.value = sel.value === 'off' ? (appSettings.sub_lang || 'es') : 'off';
@@ -532,29 +605,16 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (!playerOpen && !inInput && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-    const focusables = Array.from(document.querySelectorAll('#app [tabindex="0"], #modal-overlay [tabindex="0"]'))
-      .filter(el => el.offsetParent !== null);
-    const cur = document.activeElement;
-    if (!cur || !focusables.includes(cur)) {
-      if (focusables[0]) { e.preventDefault(); focusables[0].focus(); }
-      return;
-    }
-    const r0 = cur.getBoundingClientRect();
-    const cx0 = r0.left + r0.width / 2, cy0 = r0.top + r0.height / 2;
-    let best = null, bestScore = Infinity;
-    for (const el of focusables) {
-      if (el === cur) continue;
-      const r = el.getBoundingClientRect();
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      const dx = cx - cx0, dy = cy - cy0;
-      const ok = (e.key === 'ArrowRight' && dx > 10) || (e.key === 'ArrowLeft' && dx < -10) ||
-                 (e.key === 'ArrowDown' && dy > 10) || (e.key === 'ArrowUp' && dy < -10);
-      if (!ok) continue;
-      const dist = (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? Math.abs(dx) + Math.abs(dy) * 2.5 : Math.abs(dy) + Math.abs(dx) * 2.5;
-      if (dist < bestScore) { bestScore = dist; best = el; }
-    }
-    if (best) { e.preventDefault(); best.focus(); }
+  if (!inInput && directions.includes(e.key)) {
+    e.preventDefault();
+    if (modalOpen) moveDirectionalFocus(e.key, '#modal-overlay');
+    else moveDirectionalFocus(e.key, '#app');
+    return;
+  }
+
+  if (!inInput && activateKeys.includes(e.key) && active?.matches('[tabindex="0"]')) {
+    e.preventDefault();
+    active.click();
   }
 });
 
