@@ -682,26 +682,50 @@ window.onAndroidBackPressed = () => {
 
 window.onAndroidShared = (rawText) => {
   const match = String(rawText || '').match(/https?:\/\/\S+/i);
-  const url = match ? match[0] : String(rawText || '').trim();
+  const url = match ? match[0].replace(/[),.;]+$/, '') : String(rawText || '').trim();
   if (!url) return;
   document.getElementById('fb-url').value = url;
 
-  const rokus = (appSettings.saved_devices || []).filter(d => d.kind === 'roku');
-  const sfbDevs = (appSettings.saved_devices || []).filter(d => d.kind !== 'roku');
-  const rokuBtns = rokus.map((r, i) =>
-    `<button style="width:100%;margin:4px 0;background:#662d91;font-weight:700;" onclick="sendSharedToRoku('${r.ip}','${url.replace(/'/g,"\'")}')">🟣 Ver directo en ${escapeHtml(r.name)} (${r.ip})</button>`
-  ).join('');
-  const sfbBtns = sfbDevs.map((d) =>
-    `<button style="width:100%;margin:4px 0;" onclick="sendSharedToSfb('${d.ip}','${url.replace(/'/g,"\'")}')">📺 Enviar a ${escapeHtml(d.name)} (${d.ip})</button>`
-  ).join('');
-
   showModal('Enlace recibido en SFb2TV', `
-    <p style="font-size:13px;word-break:break-all;color:#ccc;">${escapeHtml(url)}</p>
-    <button class="primary" style="width:100%;margin:6px 0;" onclick="document.getElementById('modal-overlay').classList.add('hidden');playFacebookUrl('${url.replace(/'/g,"\'")}',0)">▶ Reproducir aquí</button>
-    <button style="width:100%;margin:4px 0;" onclick="invoke('add_to_queue',{fbUrl:'${url.replace(/'/g,"\'")}',title:null}).then(()=>{document.getElementById('modal-overlay').classList.add('hidden');refreshLists();})">➕ Añadir a la cola</button>
-    ${rokuBtns}
-    ${sfbBtns}
+    <p id="shared-url" style="font-size:13px;word-break:break-all;color:#ccc;"></p>
+    <button id="shared-play" class="primary" style="width:100%;margin:6px 0;">▶ Reproducir aquí</button>
+    <button id="shared-queue" style="width:100%;margin:4px 0;">➕ Añadir a la cola</button>
+    <div id="shared-device-actions"></div>
   `);
+
+  document.getElementById('shared-url').textContent = url;
+  document.getElementById('shared-play').addEventListener('click', () => {
+    document.getElementById('modal-overlay').classList.add('hidden');
+    playFacebookUrl(url, 0);
+  });
+  document.getElementById('shared-queue').addEventListener('click', async () => {
+    await invoke('add_to_queue', { fbUrl: url, title: 'Enviado desde Android' });
+    document.getElementById('modal-overlay').classList.add('hidden');
+    refreshLists();
+  });
+
+  const actions = document.getElementById('shared-device-actions');
+  const devices = appSettings.saved_devices || [];
+  devices.forEach(device => {
+    const button = document.createElement('button');
+    button.style.width = '100%';
+    button.style.margin = '4px 0';
+    if (device.kind === 'roku') {
+      button.style.background = '#662d91';
+      button.style.fontWeight = '700';
+      button.textContent = `🟣 Ver directo en ${device.name} (${device.ip})`;
+      button.addEventListener('click', () => sendSharedToRoku(device.ip, url));
+    } else {
+      button.textContent = `📺 Enviar a ${device.name} (${device.ip})`;
+      button.addEventListener('click', () => sendSharedToSfb(device.ip, url));
+    }
+    actions.appendChild(button);
+  });
+  if (!devices.length) {
+    const note = document.createElement('p');
+    note.textContent = 'No hay otras pantallas guardadas.';
+    actions.appendChild(note);
+  }
 };
 
 window.sendSharedToRoku = async (ip, url) => {
