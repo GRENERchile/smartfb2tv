@@ -1,3 +1,4 @@
+mod adapters;
 mod extractor;
 mod platform;
 mod subtitles;
@@ -13,6 +14,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use adapters::{EmbeddedPlayback};
 use extractor::{extract_facebook_video, FbVideoInfo};
 use qrcode::{render::svg, QrCode};
 use serde::{Deserialize, Serialize};
@@ -138,6 +140,39 @@ struct OpenResult {
     local_vtt_url: String,
     has_native_subs: bool,
     whisper_supported: bool,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+enum OpenMediaResult {
+    Direct {
+        info: FbVideoInfo,
+        local_stream_url: String,
+        local_vtt_url: String,
+        has_native_subs: bool,
+        whisper_supported: bool,
+    },
+    Embedded {
+        platform: String,
+        id: String,
+        source_url: String,
+        title: String,
+        embed_html: Option<String>,
+        embed_url: Option<String>,
+    },
+}
+
+impl From<EmbeddedPlayback> for OpenMediaResult {
+    fn from(embed: EmbeddedPlayback) -> Self {
+        Self::Embedded {
+            platform: embed.platform,
+            id: embed.id,
+            source_url: embed.source_url,
+            title: embed.title,
+            embed_html: embed.embed_html,
+            embed_url: embed.embed_url,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -281,6 +316,41 @@ async fn open_facebook_video(
         has_native_subs,
         whisper_supported: cfg!(feature = "local-whisper"),
     })
+}
+
+#[tauri::command]
+async fn open_media(
+    url: String,
+    auto_subs: bool,
+    sub_lang: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<OpenMediaResult, String> {
+    let platform = platform::detect_media_platform(&url)?;
+    if platform == platform::MediaPlatform::Facebook {
+        return match open_facebook_video(url.clone(), auto_subs, sub_lang, state).await {
+            Ok(direct) => Ok(OpenMediaResult::Direct {
+                info: direct.info,
+                local_stream_url: direct.local_stream_url,
+                local_vtt_url: direct.local_vtt_url,
+                has_native_subs: direct.has_native_subs,
+                whisper_supported: direct.whisper_supported,
+            }),
+            Err(direct_error) => match adapters::resolve_embedded(platform, &url).await {
+                Ok(embed) => Ok(embed.into()),
+                Err(embed_error) => Err(format!(
+                    "Facebook: falló la extracción directa: {direct_error} Fallback oficial: {embed_error}"
+                )),
+            },
+        };
+    }
+
+    Ok(adapters::resolve_embedded(platform, &url).await?.into())
+}
+
+#[tauri::command]
+async fn open_media_embed(url: String) -> Result<OpenMediaResult, String> {
+    let platform = platform::detect_media_platform(&url)?;
+    Ok(adapters::resolve_embedded(platform, &url).await?.into())
 }
 
 #[tauri::command]
@@ -1013,7 +1083,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            identify_media_platform, open_facebook_video, restart_subtitles, prefetch_facebook_video,
+            identify_media_platform, open_facebook_video, open_media, open_media_embed,
+            restart_subtitles, prefetch_facebook_video,
             download_video_to_pc, get_download_status, report_player_state,
             get_sub_status, stop_active_video, get_history, save_history_item,
             toggle_favorite, clear_history, get_queue, add_to_queue,
