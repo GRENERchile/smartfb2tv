@@ -2,7 +2,7 @@
 
 ## Alcance de este documento
 
-Describe el diseño observado en `main` (v1.2.1) y el plan incremental para admitir enlaces de Facebook, Instagram y TikTok sin reemplazar la arquitectura funcional de recepción y control.
+Describe el diseño observado en `main` (v1.2.1) y la primera implementación incremental de enlaces Facebook, Instagram y TikTok, sin reemplazar la arquitectura funcional de recepción y control.
 
 Esta rama incorpora diagnóstico HTTP de Facebook, identificación común de plataformas y una primera integración de reproductores oficiales para Facebook/Instagram (Meta oEmbed) y TikTok (Embed Player). **La integración está cableada, pero la reproducción real sigue pendiente de validación en Linux/Android TV. No es todavía una versión candidata de Release.**
 
@@ -31,16 +31,17 @@ Roku
 
 | Ruta | Función | Restricción observada |
 |---|---|---|
-| `src-tauri/src/lib.rs` | Estado, comandos Tauri, servidor Axum, QR/PIN, WebSocket, proxy, subtítulos, descargas y casting | Concentra varias responsabilidades; actualmente llama directamente al extractor Facebook |
+| `src-tauri/src/lib.rs` | Estado, comandos Tauri, servidor Axum, QR/PIN, WebSocket, proxy, subtítulos, descargas y casting | Concentra varias responsabilidades; ahora expone open_media como entrada común y conserva open_facebook_video |
 | `src-tauri/src/extractor.rs` | Extracción directa Facebook y diagnóstico del GET inicial | Depende de nombres/campos internos del HTML de Facebook; la extracción no es contrato estable |
 | `src-tauri/src/platform.rs` | Parseo seguro de URL e identificación de Facebook, Instagram y TikTok | No resuelve redirecciones por sí solo; la resolución corta pertenece a adaptadores |
 | `src-tauri/src/adapters.rs` | Meta oEmbed para Facebook/Instagram y TikTok Embed Player; resolución limitada de URL cortas | No extrae URL CDN; oEmbed se conserva como HTML oficial de inserción |
 | `ui/index.html`, `ui/app.js`, `ui/style.css` | Reproductor HTML5 + iframe, D-pad, cola, historial y controles | TikTok ofrece control por postMessage; Instagram conserva sus controles integrados |
 | `patch_android.py` | Parches al Android generado: icono, banner, filtros de launcher y recepción de enlaces compartidos | El código Android se genera en el build y no se versiona en `src-tauri/gen` |
+| `src-tauri/src/remote_ui.html` | Control móvil servido desde el equipo receptor; envía enlaces y controles por WebSocket | Mantiene los nombres de mensaje y el campo histórico `fb_url` por compatibilidad |
 | `roku/` | Receptor de URL y reproducción SceneGraph | El nodo Video actual consume MP4; no dispone de WebView |
 | `.github/workflows/release.yml` | Build y publicación de Linux, Android y Roku | Android sigue separado de la publicación base Linux/Roku |
 
-## Flujo actual de reproducción Facebook
+## Flujo actual de recepción y reproducción
 
 1. Android recibe ACTION_SEND en MainActivity.kt y transfiere el texto a window.onAndroidShared.
 2. La interfaz llama a open_media sin cambiar el contrato histórico del receptor.
