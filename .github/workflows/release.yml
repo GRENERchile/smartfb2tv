@@ -243,7 +243,7 @@ jobs:
   # ROKU + PUBLICACION FINAL
   # ==========================================
   publish-release:
-    needs: [build-linux, build-android]
+    needs: [build-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -263,7 +263,6 @@ jobs:
           test -s release_files/smartfb2tv-linux-amd64.deb
           test -s release_files/smartfb2tv-linux-x86_64.rpm
           test -s release_files/SmartFB2TV-x86_64.AppImage
-          test -s release_files/smartfb2tv-android.apk
 
       - name: Empaquetar Roku
         run: |
@@ -289,6 +288,48 @@ jobs:
         with:
           tag_name: v1.2.1
           name: SmartFB2TV v1.2.1 - GRENER
+          body: |
+            Paquetes Linux (DEB, RPM y AppImage) y canal Roku disponibles.
+            El APK Android TV se adjuntará automáticamente cuando termine su compilación y validación.
           target_commitish: main
           overwrite_files: true
-          files: release_files/*
+          files: |
+            release_files/smartfb2tv-linux-amd64.deb
+            release_files/smartfb2tv-linux-x86_64.rpm
+            release_files/SmartFB2TV-x86_64.AppImage
+            release_files/smartfb2tv-roku.zip
+
+  # El paquete Android no bloquea la publicación Linux/Roku.
+  # Cuando termine correctamente, se agrega a la misma Release.
+  publish-android-apk:
+    needs: [build-linux, build-android, publish-release]
+    if: ${{ always() && needs.build-linux.result == 'success' && needs.build-android.result == 'success' && needs.publish-release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: android_release
+
+      - name: Verificar APK recibido
+        run: |
+          set -euo pipefail
+          test -s android_release/smartfb2tv-android.apk
+          sha256sum android_release/smartfb2tv-android.apk
+          ls -lh android_release/
+
+      - name: Adjuntar APK a la Release existente
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.2.1
+          name: SmartFB2TV v1.2.1 - GRENER
+          body: |
+            Paquetes Linux (DEB, RPM y AppImage), Android TV y canal Roku disponibles.
+            APK universal firmado: ARM64 + ARM32.
+          target_commitish: main
+          overwrite_files: true
+          files: android_release/smartfb2tv-android.apk
