@@ -110,6 +110,10 @@ struct NowPlaying {
     position: u64,
     duration: u64,
     paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    platform: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    playback_mode: Option<String>,
 }
 
 #[derive(Clone)]
